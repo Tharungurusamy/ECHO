@@ -1,0 +1,177 @@
+import AppKit
+import CoreGraphics
+import SpriteKit
+import Testing
+@testable import EchoPresence
+
+@Suite("Milestone A3 — SpriteKit Rendering Foundation Tests")
+struct DesktopRendererTests {
+    @Test("RenderingConfiguration clamps FPS and enforces sensible defaults")
+    func renderingConfigurationDefaultsAndClamping() {
+        let defaults = RenderingConfiguration()
+        #expect(defaults.preferredFramesPerSecond == 60)
+        #expect(defaults.ignoresSiblingOrder == true)
+        #expect(defaults.showsDebugStatistics == false)
+        #expect(defaults.pausesWhenHidden == true)
+        #expect(defaults.sceneScaleMode == .resizeFill)
+
+        let clampedLow = RenderingConfiguration(preferredFramesPerSecond: 0)
+        #expect(clampedLow.preferredFramesPerSecond == 1)
+
+        let clampedHigh = RenderingConfiguration(preferredFramesPerSecond: 999)
+        #expect(clampedHigh.preferredFramesPerSecond == 120)
+    }
+
+    @Test("SpriteKitRenderView configures transparent non-opaque rendering surface")
+    @MainActor
+    func transparentSpriteKitViewProperties() {
+        let config = RenderingConfiguration(preferredFramesPerSecond: 30)
+        let view = SpriteKitRenderView(frame: NSRect(x: 0, y: 0, width: 240, height: 240), configuration: config)
+
+        #expect(view.allowsTransparency == true)
+        #expect(view.isOpaque == false)
+        #expect(view.wantsLayer == true)
+        #expect(view.layer?.isOpaque == false)
+        #expect(view.preferredFramesPerSecond == 30)
+        #expect(view.ignoresSiblingOrder == true)
+    }
+
+    @Test("EchoRenderScene centers EchoCharacterNode and scales uniformly on resize")
+    @MainActor
+    func sceneInitializationAndResize() throws {
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer()
+        renderer.attach(to: hostView)
+
+        let renderView = try #require(renderer.renderView)
+        let scene = try #require(renderer.scene)
+
+        #expect(renderView.superview === hostView)
+        #expect(renderView.scene === scene)
+        #expect(scene.backgroundColor.alphaComponent == 0)
+        #expect(scene.anchorPoint == CGPoint(x: 0.5, y: 0.5))
+        #expect(scene.scaleMode == .resizeFill)
+
+        let character = try #require(scene.activeContentNode as? EchoCharacterNode)
+        #expect(character.position == .zero)
+        #expect(character.children.count == 2) // shadow + bodyRoot
+        let initialScaleX = character.xScale
+        let initialScaleY = character.yScale
+        #expect(abs(initialScaleX - initialScaleY) < 0.0001)
+
+        // Resize to non-square bounds and confirm uniform non-distorted scaling.
+        renderer.updateSize(CGSize(width: 480, height: 320))
+        #expect(renderView.frame.size == CGSize(width: 480, height: 320))
+        #expect(scene.size == CGSize(width: 480, height: 320))
+        #expect(abs(character.xScale - character.yScale) < 0.0001)
+        #expect(character.xScale > initialScaleX)
+        #expect(character.position == .zero)
+
+        // Replaceable content node hook works cleanly for future milestones.
+        let replacement = SKNode()
+        replacement.name = "replacement"
+        scene.setContentNode(replacement)
+        #expect(scene.activeContentNode === replacement)
+        #expect(character.parent == nil)
+    }
+
+    @Test("DesktopRenderer pauses when hidden, resumes when visible, and detaches on shutdown")
+    @MainActor
+    func rendererLifecycleAndVisibility() throws {
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer(configuration: RenderingConfiguration(pausesWhenHidden: true))
+
+        renderer.attach(to: hostView)
+        #expect(renderer.isAttached == true)
+        #expect(renderer.isPaused == false)
+        #expect(renderer.renderView?.isPaused == false)
+
+        renderer.setVisible(false)
+        #expect(renderer.isPaused == true)
+        #expect(renderer.renderView?.isPaused == true)
+        #expect(renderer.scene?.isPaused == true)
+
+        renderer.setVisible(true)
+        #expect(renderer.isPaused == false)
+        #expect(renderer.renderView?.isPaused == false)
+        #expect(renderer.scene?.isPaused == false)
+
+        renderer.shutdown()
+        #expect(renderer.isAttached == false)
+        #expect(renderer.isPaused == true)
+        #expect(renderer.renderView == nil)
+        #expect(renderer.scene == nil)
+        #expect(hostView.subviews.isEmpty)
+    }
+
+    @Test("DesktopContentView forwards size updates to attached DesktopRenderer")
+    @MainActor
+    func windowContentSizePropagatesToRenderer() throws {
+        let screen = ScreenDescriptor(
+            id: "test",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+
+        windowController.createWindowIfNeeded()
+        let contentView = try #require(windowController.contentView)
+        contentView.onBoundsSizeChanged = { [weak renderer] size in
+            renderer?.updateSize(size)
+        }
+        renderer.attach(to: contentView)
+
+        contentView.setFrameSize(NSSize(width: 300, height: 300))
+        #expect(renderer.scene?.size == CGSize(width: 300, height: 300))
+        #expect(renderer.renderView?.frame.size == CGSize(width: 300, height: 300))
+
+        renderer.shutdown()
+        windowController.close()
+    }
+
+    @Test("Rendered SpriteKit scene has transparent corners and opaque visible test object at center")
+    @MainActor
+    func renderedScenePixelTransparencyAndVisibility() throws {
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer()
+        renderer.attach(to: hostView)
+
+        let renderView = try #require(renderer.renderView)
+        let scene = try #require(renderer.scene)
+        let texture = try #require(renderView.texture(from: scene))
+        let cgImage = texture.cgImage()
+
+        let width = cgImage.width
+        let height = cgImage.height
+        #expect(width > 0 && height > 0)
+
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        let context = try #require(CGContext(
+            data: &rgba,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ))
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let cornerOffset = (2 * width + 2) * 4
+        let centerOffset = ((height / 2) * width + (width / 2)) * 4
+        let cornerAlpha = rgba[cornerOffset + 3]
+        let centerAlpha = rgba[centerOffset + 3]
+
+        #expect(cornerAlpha == 0)
+        #expect(centerAlpha > 200)
+
+        renderer.setPreferredFramesPerSecond(15)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        renderer.shutdown()
+    }
+}
