@@ -29,5 +29,6 @@ public final class DesktopPanel: NSPanel {
         level = configuration.windowLevel.nsWindowLevel
         collectionBehavior = configuration.collectionBehavior
         ignoresMouseEvents = configuration.ignoresMouseEvents
+        alphaValue = CGFloat(configuration.windowOpacity)
     }
 }

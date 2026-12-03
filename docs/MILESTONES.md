@@ -152,10 +152,17 @@ Every milestone follows the mandatory 10-step workflow:
 - **Deliverables:** `Sources/EchoPresence/Memory/{MemoryTypes,MemoryRepository,SQLiteMemoryStore,MemoryRetrievalService,MemoryLifecyclePolicy,MemoryCoordinator}.swift`, `AppDelegate.swift` lifecycle wiring, `Tests/EchoPresenceTests/EchoMemoryTests.swift`, updated `Tests/EchoAppTests/EchoAppTests.swift`, `ADR-020`.
 - **Verification Gate:** `67/67` Swift Testing cases (`13` suites) passing, signed `dist/Echo.app` verified, live GUI WindowServer + `0700`/`0600` Application Support SQLite init + 8s idle telemetry (`6.8%` CPU, `71744 KB` RSS) & clean quit verified.
 
-### `A13` / `PHASE-B` — Next Approved Stage (Controls, Settings UI or Phase B Visual/AI Transition)
+### `A13` — Intelligent Memory Candidate Engine
+- **Status:** `COMPLETED` (2026-11-26)
+- **Objective:** Build the deterministic, privacy-first candidate intelligence pipeline (`MemoryTextNormalizer`, `MemoryStatementSegmenter`, `MemorySignalAnalyzer`, `MemoryCategoryClassifier`, `MemoryCandidateScorer`, `MemoryCandidateEligibilityPolicy`, `MemoryDuplicateAnalyzer`, `MemoryCandidateEngine`) over A12's `MemoryCoordinator`, identifying durable memory candidates from explicitly supplied text with explainable reason codes, sensitive-content rejection, duplicate/conflict review detection, dry-run support, and single-flag A12 enable/disable control.
+- **Dependencies:** `A12`.
+- **Deliverables:** `Sources/EchoPresence/Memory/Intelligence/*.swift` (9 files), `AppDelegate.swift` programmatic `candidateEngine` wiring, `Tests/EchoPresenceTests/EchoMemoryCandidateEngineTests.swift`, updated `Tests/EchoAppTests/EchoAppTests.swift`, `ADR-021`.
+- **Verification Gate:** `75/75` Swift Testing cases (`14` suites) passing, zero warnings, zero network references, zero direct SQLite in `Intelligence/`, signed `dist/Echo.app` verified, live GUI WindowServer launch + idle telemetry (`5.6%` CPU, `69824 KB` RSS) & clean quit verified.
+
+### `A14` / `PHASE-B` — Next Approved Stage
 - **Status:** `READY`
 - **Objective:** Awaiting user specification/approval for next milestone.
-- **Dependencies:** `A12`.
+- **Dependencies:** `A13`.
 
 ---
 

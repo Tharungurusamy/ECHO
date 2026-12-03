@@ -139,7 +139,7 @@ struct EchoMemoryTests {
         }
 
         let migratedStore = try SQLiteMemoryStore(storageURL: v1URL)
-        #expect(try migratedStore.schemaVersion() == 2)
+        #expect(try migratedStore.schemaVersion() == 3)
         let migratedRecord = try migratedStore.fetch(id: legacyID)
         #expect(migratedRecord?.content == "Works in Swift")
         #expect(migratedRecord?.schemaVersion == 2)
@@ -156,7 +156,7 @@ struct EchoMemoryTests {
 
         let recoveringStore = try SQLiteMemoryStore(storageURL: corruptURL, configuration: MemoryConfiguration(recoverOnCorruption: true))
         #expect(recoveringStore.didRecoverFromCorruption == true)
-        #expect(try recoveringStore.schemaVersion() == 2)
+        #expect(try recoveringStore.schemaVersion() == 3)
         recoveringStore.shutdown()
     }
 
@@ -365,5 +365,403 @@ struct EchoMemoryTests {
 
         coordinator.shutdown()
         restored.shutdown()
+    }
+
+    @Test("Schema v2 -> v3 migration preserves memories, relationships, and ON DELETE SET NULL review foreign key")
+    func schemaV2ToV3MigrationAndForeignKeys() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let v2URL = dir.appendingPathComponent("v2_memory.sqlite3")
+
+        let sourceID = UUID()
+        let targetID = UUID()
+        let relID = UUID()
+
+        do {
+            var db: OpaquePointer?
+            #expect(sqlite3_open_v2(v2URL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+            let sql = """
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE memories (
+                id TEXT PRIMARY KEY NOT NULL,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                normalized_content TEXT NOT NULL,
+                source TEXT NOT NULL,
+                status TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                importance REAL NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                last_accessed_at REAL NOT NULL,
+                access_count INTEGER NOT NULL DEFAULT 0,
+                expires_at REAL,
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                schema_version INTEGER NOT NULL DEFAULT 2,
+                provenance_note TEXT,
+                summary_key TEXT
+            );
+            CREATE TABLE memory_relationships (
+                id TEXT PRIMARY KEY NOT NULL,
+                source_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+                target_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+                relationship_type TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                CHECK (source_id != target_id),
+                UNIQUE(source_id, target_id, relationship_type)
+            );
+            INSERT INTO memories (id, category, content, normalized_content, source, status, confidence, importance, created_at, updated_at, last_accessed_at, access_count, tags_json, schema_version, provenance_note, summary_key)
+            VALUES
+                ('\(sourceID.uuidString)', 'preference', 'Prefer dark mode', 'prefer dark mode', 'explicitUser', 'active', 1.0, 0.9, 1000, 1000, 1000, 2, '["ui"]', 2, 'user_set', 'theme'),
+                ('\(targetID.uuidString)', 'fact', 'Uses macOS', 'uses macos', 'explicitUser', 'active', 1.0, 0.8, 1000, 1000, 1000, 0, '["os"]', 2, 'user_set', NULL);
+            INSERT INTO memory_relationships (id, source_id, target_id, relationship_type, created_at)
+            VALUES ('\(relID.uuidString)', '\(sourceID.uuidString)', '\(targetID.uuidString)', 'relatedTo', 1000);
+            PRAGMA user_version = 2;
+            """
+            #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+            sqlite3_close_v2(db)
+        }
+
+        let coordinator = try MemoryCoordinator(storageURL: v2URL)
+        defer { coordinator.shutdown() }
+        #expect(try coordinator.repository.schemaVersion() == 3)
+        if case .persistentSQLite(let url, let recovered) = coordinator.storeStatus {
+            #expect(url == v2URL)
+            #expect(recovered == false)
+        } else {
+            Issue.record("Expected persistentSQLite store status")
+        }
+
+        let migratedSource = try coordinator.readMemory(id: sourceID, recordAccess: false)
+        #expect(migratedSource?.content == "Prefer dark mode")
+        #expect(migratedSource?.provenanceNote == "user_set")
+        #expect(migratedSource?.summaryKey == "theme")
+        #expect(try coordinator.relationships(for: sourceID).map(\.id) == [relID])
+
+        // Foreign key ON DELETE SET NULL clears matchedRecordID cleanly on hard delete without losing review row.
+        let reviewItem = try MemoryReviewItem(
+            proposedCategory: .preference,
+            proposedContent: "Prefer light mode",
+            matchRelation: .potentialConflict,
+            matchedRecordID: sourceID,
+            similarity: 0.75,
+            qualityScore: 0.85,
+            classificationConfidence: 0.80,
+            decisionKind: .conflictReview,
+            createdAt: Date(timeIntervalSince1970: 2_000)
+        )
+        #expect(try coordinator.enqueueReviewCandidate(reviewItem) == .enqueued(reviewItem))
+        #expect(try coordinator.repository.hardDelete(id: sourceID) == true)
+
+        let fetchedReview = try coordinator.repository.fetchReviewItem(id: reviewItem.id)
+        #expect(fetchedReview != nil)
+        #expect(fetchedReview?.matchedRecordID == nil)
+        #expect(fetchedReview?.resolution == .pending)
+    }
+
+    @Test("Review queue protects pending items at capacity, rejects overflow explicitly, and deduplicates refreshes")
+    func reviewQueueCapacitySafetyAndPersistence() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("review_cap.sqlite3")
+
+        let config = MemoryConfiguration(maxPendingReviewItems: 10, resolvedReviewRetentionAge: 3_600)
+        let coordinator = try MemoryCoordinator(storageURL: dbURL, configuration: config)
+
+        var insertedIDs: [UUID] = []
+        for index in 1...10 {
+            let item = try MemoryReviewItem(
+                proposedCategory: .preference,
+                proposedContent: "Candidate preference number \(index)",
+                matchRelation: .nearDuplicateUncertainty,
+                matchedRecordID: nil,
+                similarity: 0.75,
+                qualityScore: 0.70,
+                classificationConfidence: 0.70,
+                decisionKind: .deferred,
+                createdAt: Date(timeIntervalSince1970: TimeInterval(10_000 + index))
+            )
+            let outcome = try coordinator.enqueueReviewCandidate(item)
+            if case .enqueued(let stored) = outcome {
+                insertedIDs.append(stored.id)
+            } else {
+                Issue.record("Expected enqueued item \(index)")
+            }
+        }
+
+        // Duplicate candidate matching (proposedCategory, normalizedContent) refreshes in place without burning slots.
+        let dupRefresh = try MemoryReviewItem(
+            proposedCategory: .preference,
+            proposedContent: "  CANDIDATE preference   number 1 ",
+            matchRelation: .potentialConflict,
+            matchedRecordID: nil,
+            similarity: 0.85,
+            qualityScore: 0.92,
+            classificationConfidence: 0.88,
+            tags: ["refreshed"],
+            decisionKind: .conflictReview,
+            createdAt: Date(timeIntervalSince1970: 12_000)
+        )
+        let refreshOutcome = try coordinator.enqueueReviewCandidate(dupRefresh)
+        if case .refreshed(let updated) = refreshOutcome {
+            #expect(updated.id == insertedIDs[0])
+            #expect(updated.qualityScore == 0.92)
+            #expect(updated.tags.contains("refreshed"))
+        } else {
+            Issue.record("Expected in-place refresh at capacity")
+        }
+
+        // Novel 11th pending item is explicitly rejected without evicting any of the 10 pending entries.
+        let overflowItem = try MemoryReviewItem(
+            proposedCategory: .fact,
+            proposedContent: "Overflow candidate 11",
+            matchRelation: .potentialConflict,
+            matchedRecordID: nil,
+            similarity: 0.50,
+            qualityScore: 0.80,
+            classificationConfidence: 0.80,
+            decisionKind: .conflictReview,
+            createdAt: Date(timeIntervalSince1970: 13_000)
+        )
+        let overflowOutcome = try coordinator.enqueueReviewCandidate(overflowItem)
+        #expect(overflowOutcome == .rejectedCapacityFull(limit: 10, pendingCount: 10))
+
+        let diagnostics = try coordinator.reviewQueueDiagnostics()
+        #expect(diagnostics.pendingCount == 10)
+        #expect(diagnostics.maxPendingItems == 10)
+        #expect(diagnostics.isAtCapacity == true)
+        #expect(diagnostics.rejectedEnqueueCountSinceLaunch == 1)
+
+        // All 10 original pending items remain intact across reopen.
+        coordinator.shutdown()
+        let reopened = try MemoryCoordinator(storageURL: dbURL, configuration: config)
+        defer { reopened.shutdown() }
+        let persistedPending = try reopened.listPendingReviewItems()
+        #expect(persistedPending.count == 10)
+        #expect(Set(persistedPending.map(\.id)) == Set(insertedIDs))
+    }
+
+    @Test("Review resolutions execute atomically, enforce explicit supersession guards, and roll back failures")
+    func transactionalReviewResolutionsAndRollback() throws {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 50_000)
+        }
+        let clock = Clock()
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let config = MemoryConfiguration(maxRelationshipsPerMemory: 1, resolvedReviewRetentionAge: 3_600)
+        let dbURL = dir.appendingPathComponent("review_tx.sqlite3")
+        let coordinator = try MemoryCoordinator(storageURL: dbURL, configuration: config, nowProvider: { clock.now })
+        defer { coordinator.shutdown() }
+
+        let explicitDark = try coordinator.createExplicitMemory(
+            category: .preference,
+            content: "I prefer dark mode.",
+            importance: 0.95
+        )
+        let explicitFont = try coordinator.createExplicitMemory(
+            category: .preference,
+            content: "I prefer monospace fonts.",
+            importance: 0.90
+        )
+        let filler = try coordinator.createExplicitMemory(category: .fact, content: "Auxiliary note")
+
+        // Enqueue conflict candidates for supersession, approval, and dismissal.
+        let conflictDark = try MemoryReviewItem(
+            proposedCategory: .preference,
+            proposedContent: "I prefer light mode.",
+            matchRelation: .potentialConflict,
+            matchedRecordID: explicitDark.id,
+            similarity: 0.72,
+            qualityScore: 0.85,
+            classificationConfidence: 0.84,
+            decisionKind: .conflictReview,
+            createdAt: clock.now
+        )
+        let conflictFont = try MemoryReviewItem(
+            proposedCategory: .preference,
+            proposedContent: "I prefer serif fonts.",
+            matchRelation: .potentialConflict,
+            matchedRecordID: explicitFont.id,
+            similarity: 0.70,
+            qualityScore: 0.82,
+            classificationConfidence: 0.80,
+            decisionKind: .conflictReview,
+            createdAt: clock.now
+        )
+        let dismissCandidate = try MemoryReviewItem(
+            proposedCategory: .fact,
+            proposedContent: "I might sometimes use two monitors.",
+            matchRelation: .nearDuplicateUncertainty,
+            matchedRecordID: nil,
+            similarity: 0.73,
+            qualityScore: 0.65,
+            classificationConfidence: 0.70,
+            decisionKind: .deferred,
+            createdAt: clock.now
+        )
+
+        _ = try coordinator.enqueueReviewCandidate(conflictDark)
+        _ = try coordinator.enqueueReviewCandidate(conflictFont)
+        _ = try coordinator.enqueueReviewCandidate(dismissCandidate)
+
+        // 1. Explicit target cannot be superseded without explicitUserConfirmed == true.
+        #expect(throws: MemoryError.explicitConfirmationRequired) {
+            _ = try coordinator.resolveReviewItem(
+                id: conflictDark.id,
+                action: .supersedeMatched(explicitUserConfirmed: false)
+            )
+        }
+        #expect(try coordinator.readMemory(id: explicitDark.id, recordAccess: false)?.status == .active)
+
+        // 2. Relationship-limit failure during supersession rolls back new record, target mutation, and review status.
+        _ = try coordinator.linkMemories(sourceID: explicitDark.id, targetID: filler.id, type: .relatedTo)
+        let countBeforeRollback = try coordinator.repository.countMemories(includeDeleted: false)
+        #expect(throws: MemoryError.relationshipLimitExceeded(explicitDark.id)) {
+            _ = try coordinator.resolveReviewItem(
+                id: conflictDark.id,
+                action: .supersedeMatched(explicitUserConfirmed: true)
+            )
+        }
+        #expect(try coordinator.repository.countMemories(includeDeleted: false) == countBeforeRollback)
+        #expect(try coordinator.readMemory(id: explicitDark.id, recordAccess: false)?.status == .active)
+        #expect(try coordinator.repository.fetchReviewItem(id: conflictDark.id)?.resolution == .pending)
+
+        // Free relationship slot on explicitDark, advance clock cleanly, and verify atomic supersession succeeds.
+        let relID = try coordinator.relationships(for: explicitDark.id).first!.id
+        #expect(try coordinator.unlinkMemories(relationshipID: relID) == true)
+
+        clock.now = clock.now.addingTimeInterval(10)
+        let supersedeOutcome = try coordinator.resolveReviewItem(
+            id: conflictDark.id,
+            action: .supersedeMatched(explicitUserConfirmed: true),
+            at: clock.now
+        )
+        if case .superseded(let resolvedItem, let replacement, let target, let relationship) = supersedeOutcome {
+            #expect(resolvedItem.resolution == .supersededMatched)
+            #expect(target.id == explicitDark.id)
+            #expect(target.status == .superseded)
+            #expect(replacement.content == "I prefer light mode.")
+            #expect(relationship.type == .supersedes)
+            #expect(try coordinator.readMemory(id: explicitDark.id, recordAccess: false)?.status == .superseded)
+        } else {
+            Issue.record("Expected atomic supersession outcome")
+        }
+
+        // Cannot resolve the same review item twice.
+        #expect(throws: MemoryError.reviewItemAlreadyResolved(conflictDark.id)) {
+            _ = try coordinator.resolveReviewItem(id: conflictDark.id, action: .dismiss)
+        }
+
+        // 3. Approve as new preserves explicitFont while adding non-duplicate record + .contradicts link.
+        let approveOutcome = try coordinator.resolveReviewItem(
+            id: conflictFont.id,
+            action: .approveAsNew,
+            at: clock.now
+        )
+        if case .approved(let approvedItem, let submission) = approveOutcome {
+            #expect(approvedItem.resolution == .approvedAsNew)
+            if case .created(let createdRecord) = submission {
+                let links = try coordinator.relationships(for: createdRecord.id)
+                #expect(links.contains(where: { $0.type == .contradicts && $0.targetID == explicitFont.id }))
+            } else {
+                Issue.record("Expected created submission outcome")
+            }
+            #expect(try coordinator.readMemory(id: explicitFont.id, recordAccess: false)?.status == .active)
+        } else {
+            Issue.record("Expected approveAsNew outcome")
+        }
+
+        // 4. Dismiss resolves queue entry without adding any new memory records.
+        let memoryCountBeforeDismiss = try coordinator.repository.countMemories(includeDeleted: false)
+        let dismissOutcome = try coordinator.resolveReviewItem(
+            id: dismissCandidate.id,
+            action: .dismiss,
+            at: clock.now
+        )
+        if case .dismissed(let dismissedItem) = dismissOutcome {
+            #expect(dismissedItem.resolution == .dismissed)
+        }
+        #expect(try coordinator.repository.countMemories(includeDeleted: false) == memoryCountBeforeDismiss)
+
+        // 5. Stale / modified / deleted target checks block supersession cleanly.
+        clock.now = clock.now.addingTimeInterval(20)
+        let targetToModify = try coordinator.createExplicitMemory(category: .routine, content: "Works out at 7am")
+        let targetToDelete = try coordinator.createExplicitMemory(category: .routine, content: "Reads nightly")
+
+        let staleModifiedReview = try MemoryReviewItem(
+            proposedCategory: .routine,
+            proposedContent: "Works out at 8am",
+            matchRelation: .potentialSupersession,
+            matchedRecordID: targetToModify.id,
+            similarity: 0.75,
+            qualityScore: 0.85,
+            classificationConfidence: 0.85,
+            decisionKind: .conflictReview,
+            createdAt: clock.now
+        )
+        let deletedTargetReview = try MemoryReviewItem(
+            proposedCategory: .routine,
+            proposedContent: "Reads in the morning",
+            matchRelation: .potentialSupersession,
+            matchedRecordID: targetToDelete.id,
+            similarity: 0.75,
+            qualityScore: 0.85,
+            classificationConfidence: 0.85,
+            decisionKind: .conflictReview,
+            createdAt: clock.now
+        )
+        _ = try coordinator.enqueueReviewCandidate(staleModifiedReview)
+        _ = try coordinator.enqueueReviewCandidate(deletedTargetReview)
+
+        // Advance time and mutate one target, soft-delete the other.
+        clock.now = clock.now.addingTimeInterval(30)
+        _ = try coordinator.updateMemory(id: targetToModify.id, content: "Works out at 6am")
+        _ = try coordinator.deleteMemory(id: targetToDelete.id)
+
+        #expect(throws: MemoryError.staleReviewTarget(
+            matchedRecordID: targetToModify.id,
+            reason: "Matched memory record was modified after review item creation."
+        )) {
+            _ = try coordinator.resolveReviewItem(
+                id: staleModifiedReview.id,
+                action: .supersedeMatched(explicitUserConfirmed: true),
+                at: clock.now
+            )
+        }
+        #expect(throws: MemoryError.staleReviewTarget(
+            matchedRecordID: targetToDelete.id,
+            reason: "Matched memory record is no longer active."
+        )) {
+            _ = try coordinator.resolveReviewItem(
+                id: deletedTargetReview.id,
+                action: .supersedeMatched(explicitUserConfirmed: true),
+                at: clock.now
+            )
+        }
+
+        // 6. Lifecycle maintenance: pending entries stay even when old; resolved entries stay within 7d and prune after retention.
+        let halfWayReport = try coordinator.applyLifecycleMaintenance(at: clock.now.addingTimeInterval(1_800))
+        #expect(halfWayReport.purgedResolvedReviewCount == 0)
+        #expect(try coordinator.listPendingReviewItems().count == 2)
+
+        let afterRetention = try coordinator.applyLifecycleMaintenance(at: clock.now.addingTimeInterval(4_000))
+        #expect(afterRetention.purgedResolvedReviewCount == 3)
+        #expect(try coordinator.listPendingReviewItems().count == 2)
+        #expect(coordinator.lastMaintenanceReport == afterRetention)
+        #expect(coordinator.lastMaintenanceAt != nil)
+
+        // 7. InMemoryMemoryStore transaction rollback parity on arbitrary failure.
+        let memStore = InMemoryMemoryStore()
+        let memCoord = MemoryCoordinator(repository: memStore)
+        enum TestFailure: Error { case abort }
+        #expect(throws: TestFailure.abort) {
+            try memStore.performTransaction {
+                _ = try memCoord.createExplicitMemory(category: .fact, content: "Should roll back")
+                throw TestFailure.abort
+            }
+        }
+        #expect(try memStore.countMemories(includeDeleted: true) == 0)
     }
 }

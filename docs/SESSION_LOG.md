@@ -224,3 +224,15 @@ Concise chronological record of work performed, files changed, verification exec
 - **Tests & Live Verification:** `./scripts/verify.sh` passed (`67/67` tests in `13` suites in `0.705s`, zero compiler warnings, `codesign --verify --deep --strict dist/Echo.app` succeeded). Verified zero network references in `Sources/`. Live GUI launch (`open -g -n dist/Echo.app`) verified `PID 10193` (`8.0%` launch CPU / `71712 KB` RSS; `6.8%` idle CPU / `71744 KB` RSS at `t+9s`, WindowServer `id=1287`, `layer=3`, `onscreen=1`, `240x240` at `(1198, 684)`), `0700`/`0600` POSIX Application Support SQLite file creation, and clean `osascript` quit.
 - **Limitations Documented:** SQLite security relies on macOS user POSIX permissions (`0700`/`0600`) and FileVault rather than application-level database encryption; semantic vector search, embeddings, and LLM-driven consolidation remain deferred to Phase B.
 - **Next Steps:** Stop after `A12` and await user review/approval before starting Phase B / next milestone.
+
+---
+
+## Session 17 — Milestone A13: Intelligent Memory Candidate Engine
+- **Date:** 2026-11-26
+- **Work Performed:**
+  - Inspected A12 `MemoryCoordinator`, `MemoryTypes`, `MemoryRepository`, `AppDelegate`, and `./scripts/verify.sh` prior to implementation.
+  - Created 9 modular pipeline components under `Sources/EchoPresence/Memory/Intelligence/`: `MemoryIntelligenceTypes.swift`, `MemoryTextNormalizer.swift`, `MemoryStatementSegmenter.swift`, `MemorySignalAnalyzer.swift`, `MemoryCategoryClassifier.swift`, `MemoryCandidateScorer.swift`, `MemoryCandidateEligibilityPolicy.swift`, `MemoryDuplicateAnalyzer.swift`, and `MemoryCandidateEngine.swift`.
+  - Wired `candidateEngine` programmatically in `AppDelegate.swift` with zero startup processing or UI changes; updated `EchoAppTests.swift` and added `Tests/EchoPresenceTests/EchoMemoryCandidateEngineTests.swift`; recorded `ADR-021`.
+- **Files Changed:** Created `Sources/EchoPresence/Memory/Intelligence/*.swift` (9 files), `Tests/EchoPresenceTests/EchoMemoryCandidateEngineTests.swift`; modified `AppDelegate.swift`, `EchoAppTests.swift`, `docs/{ARCHITECTURAL_DECISIONS,ROADMAP,MILESTONES,CURRENT_PHASE,TASKS,TESTING,SESSION_LOG,CHANGELOG}.md`.
+- **Tests & Live Verification:** `./scripts/verify.sh` passed (`75/75` tests across `14` suites in `0.673s`, zero compiler warnings, `codesign --verify --deep --strict dist/Echo.app` succeeded). Audited `ZERO_NETWORK_REFERENCES` across `Sources/` and `ZERO_DIRECT_SQLITE_IN_INTELLIGENCE`. Live GUI launch (`open -g -n dist/Echo.app`) verified `PID 10931` (`6.7%` launch CPU / `71984 KB` RSS; `5.6%` idle CPU / `69824 KB` RSS at `t+9s`, WindowServer `id=1531`, `layer=3`, `onscreen=1`, `240x240` at `(1198, 684)`) and clean `osascript` quit.
+- **Next Steps:** Stop after `A13` and await user review before starting `A14` or Phase B.

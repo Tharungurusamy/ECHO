@@ -6,6 +6,10 @@ import Foundation
 public final class MemoryCoordinator: MemoryContextProviding, MemoryCandidateSubmitting {
     public private(set) var configuration: MemoryConfiguration
     public private(set) var allowsAutomaticCandidateProcessing: Bool
+    public private(set) var storeStatus: MemoryStoreStatus
+    public private(set) var lastMaintenanceReport: MemoryMaintenanceReport?
+    public private(set) var lastMaintenanceAt: Date?
+    public private(set) var rejectedReviewEnqueueCountSinceLaunch: Int = 0
 
     public let repository: any MemoryRepository
     public let retrievalService: MemoryRetrievalService
@@ -14,11 +18,26 @@ public final class MemoryCoordinator: MemoryContextProviding, MemoryCandidateSub
 
     public init(
         repository: any MemoryRepository,
+        storeStatus: MemoryStoreStatus? = nil,
         nowProvider: @escaping @Sendable () -> Date = Date.init
     ) {
         self.repository = repository
         self.configuration = repository.configuration
         self.allowsAutomaticCandidateProcessing = repository.configuration.allowsAutomaticCandidateProcessing
+        if let storeStatus {
+            self.storeStatus = storeStatus
+        } else if let sqliteStore = repository as? SQLiteMemoryStore,
+                  let url = sqliteStore.storageURL {
+            self.storeStatus = .persistentSQLite(
+                storageURL: url,
+                recoveredFromCorruption: sqliteStore.didRecoverFromCorruption
+            )
+        } else {
+            self.storeStatus = .ephemeralFallback(
+                intendedURL: repository.storageURL,
+                errorDescription: "In-memory store active"
+            )
+        }
         self.nowProvider = nowProvider
         self.retrievalService = MemoryRetrievalService(repository: repository, nowProvider: nowProvider)
     }
@@ -30,7 +49,14 @@ public final class MemoryCoordinator: MemoryContextProviding, MemoryCandidateSub
         nowProvider: @escaping @Sendable () -> Date = Date.init
     ) throws {
         let store = try SQLiteMemoryStore(storageURL: storageURL, configuration: configuration)
-        self.init(repository: store, nowProvider: nowProvider)
+        self.init(
+            repository: store,
+            storeStatus: .persistentSQLite(
+                storageURL: storageURL,
+                recoveredFromCorruption: store.didRecoverFromCorruption
+            ),
+            nowProvider: nowProvider
+        )
     }
 
     // MARK: - Privacy & Policy Controls
@@ -300,7 +326,230 @@ public final class MemoryCoordinator: MemoryContextProviding, MemoryCandidateSub
     public func applyLifecycleMaintenance(at timestamp: Date? = nil) throws -> MemoryMaintenanceReport {
         let now = timestamp ?? nowProvider()
         let policy = MemoryLifecyclePolicy(configuration: configuration)
-        return try policy.runMaintenance(on: repository, at: now)
+        let report = try repository.performTransaction {
+            try policy.runMaintenance(on: repository, at: now)
+        }
+        lastMaintenanceReport = report
+        lastMaintenanceAt = now
+        return report
+    }
+
+    // MARK: - Capacity-Safe Candidate Review Queue & Transactional Resolution
+
+    public func listPendingReviewItems(limit: Int? = nil) throws -> [MemoryReviewItem] {
+        let effectiveLimit = min(max(1, limit ?? configuration.maxPendingReviewItems), configuration.maxPendingReviewItems)
+        return try repository.fetchReviewItems(resolution: .pending, limit: effectiveLimit)
+    }
+
+    public func reviewQueueDiagnostics() throws -> MemoryReviewDiagnostics {
+        let pending = try repository.countPendingReviewItems()
+        return MemoryReviewDiagnostics(
+            pendingCount: pending,
+            maxPendingItems: configuration.maxPendingReviewItems,
+            rejectedEnqueueCountSinceLaunch: rejectedReviewEnqueueCountSinceLaunch
+        )
+    }
+
+    /// Enqueues a non-sensitive candidate for review without ever silently evicting unresolved `.pending` items.
+    @discardableResult
+    public func enqueueReviewCandidate(_ item: MemoryReviewItem) throws -> MemoryReviewEnqueueOutcome {
+        let now = item.createdAt
+        let validatedItem = try MemoryReviewItem(
+            id: item.id,
+            proposedCategory: item.proposedCategory,
+            proposedContent: item.proposedContent,
+            matchRelation: item.matchRelation,
+            matchedRecordID: item.matchedRecordID,
+            similarity: item.similarity,
+            qualityScore: item.qualityScore,
+            classificationConfidence: item.classificationConfidence,
+            tags: item.tags,
+            reasonCodeRawValues: item.reasonCodeRawValues,
+            decisionKind: item.decisionKind,
+            resolution: .pending,
+            createdAt: item.createdAt,
+            resolvedAt: nil,
+            configuration: configuration
+        )
+
+        let outcome: MemoryReviewEnqueueOutcome = try repository.performTransaction {
+            if let existing = try repository.findPendingReviewItem(
+                category: validatedItem.proposedCategory,
+                normalizedContent: validatedItem.normalizedContent
+            ) {
+                let refreshed = existing.refreshed(from: validatedItem, at: now, configuration: configuration)
+                try repository.upsertReviewItem(refreshed)
+                return .refreshed(refreshed)
+            }
+
+            let pendingCount = try repository.countPendingReviewItems()
+            if pendingCount >= configuration.maxPendingReviewItems {
+                // Prune only aged resolved entries; never silently evict unresolved .pending entries.
+                let reviewCutoff = now.addingTimeInterval(-configuration.resolvedReviewRetentionAge)
+                _ = try repository.purgeResolvedReviewItems(olderThan: reviewCutoff)
+                return .rejectedCapacityFull(
+                    limit: configuration.maxPendingReviewItems,
+                    pendingCount: pendingCount
+                )
+            }
+
+            try repository.upsertReviewItem(validatedItem)
+            return .enqueued(validatedItem)
+        }
+
+        if case .rejectedCapacityFull = outcome {
+            rejectedReviewEnqueueCountSinceLaunch += 1
+        }
+        return outcome
+    }
+
+    /// Resolves a `.pending` review item atomically through `MemoryRepository.performTransaction`.
+    @discardableResult
+    public func resolveReviewItem(
+        id: UUID,
+        action: MemoryReviewAction,
+        at timestamp: Date? = nil
+    ) throws -> MemoryReviewResolutionOutcome {
+        let now = timestamp ?? nowProvider()
+        return try repository.performTransaction {
+            guard let item = try repository.fetchReviewItem(id: id) else {
+                throw MemoryError.reviewItemNotFound(id)
+            }
+            guard item.resolution == .pending else {
+                throw MemoryError.reviewItemAlreadyResolved(id)
+            }
+
+            let matchedRecord: MemoryRecord? = try item.matchedRecordID.flatMap {
+                try repository.fetch(id: $0)
+            }
+
+            switch action {
+            case .approveAsNew:
+                guard configuration.isMemoryCreationEnabled else {
+                    throw MemoryError.automaticProcessingDisabled
+                }
+                let candidate = MemoryCandidate(
+                    category: item.proposedCategory,
+                    content: item.proposedContent,
+                    source: .explicitUser,
+                    confidence: item.classificationConfidence,
+                    importance: item.qualityScore,
+                    expiresAt: nil,
+                    tags: item.tags,
+                    provenanceNote: "a14_review_approved",
+                    summaryKey: nil,
+                    allowsOverwritingExplicit: false
+                )
+                let outcome = try submitCandidate(candidate, at: now)
+                let resolvedRecord: MemoryRecord
+                switch outcome {
+                case .created(let record), .deduplicated(let record), .conflictPreserved(_, let record):
+                    resolvedRecord = record
+                case .rejectedDisabled:
+                    throw MemoryError.automaticProcessingDisabled
+                }
+
+                if (item.matchRelation == .potentialConflict || item.matchRelation == .potentialSupersession),
+                   let matched = matchedRecord,
+                   matched.status == .active,
+                   matched.id != resolvedRecord.id {
+                    let conflictLink = try MemoryRelationship(
+                        sourceID: resolvedRecord.id,
+                        targetID: matched.id,
+                        type: .contradicts,
+                        createdAt: now
+                    )
+                    try repository.addRelationship(conflictLink)
+                }
+
+                let updatedItem = item.withResolution(.approvedAsNew, resolvedAt: now, configuration: configuration)
+                try repository.upsertReviewItem(updatedItem)
+                return .approved(reviewItem: updatedItem, submissionOutcome: outcome)
+
+            case .supersedeMatched(let explicitUserConfirmed):
+                guard explicitUserConfirmed else {
+                    throw MemoryError.explicitConfirmationRequired
+                }
+                guard let targetID = item.matchedRecordID, let matched = matchedRecord else {
+                    throw MemoryError.staleReviewTarget(
+                        matchedRecordID: item.matchedRecordID,
+                        reason: "Matched memory record was deleted or no longer exists."
+                    )
+                }
+                guard matched.status == .active else {
+                    throw MemoryError.staleReviewTarget(
+                        matchedRecordID: targetID,
+                        reason: "Matched memory record is no longer active."
+                    )
+                }
+                guard matched.updatedAt <= item.createdAt else {
+                    throw MemoryError.staleReviewTarget(
+                        matchedRecordID: targetID,
+                        reason: "Matched memory record was modified after review item creation."
+                    )
+                }
+                guard configuration.isMemoryCreationEnabled else {
+                    throw MemoryError.automaticProcessingDisabled
+                }
+
+                let candidate = MemoryCandidate(
+                    category: item.proposedCategory,
+                    content: item.proposedContent,
+                    source: .explicitUser,
+                    confidence: item.classificationConfidence,
+                    importance: item.qualityScore,
+                    expiresAt: nil,
+                    tags: item.tags,
+                    provenanceNote: "a14_review_superseded",
+                    summaryKey: nil,
+                    allowsOverwritingExplicit: false
+                )
+                let outcome = try submitCandidate(candidate, at: now)
+                let replacementRecord: MemoryRecord
+                switch outcome {
+                case .created(let record), .deduplicated(let record), .conflictPreserved(_, let record):
+                    replacementRecord = record
+                case .rejectedDisabled:
+                    throw MemoryError.automaticProcessingDisabled
+                }
+
+                guard replacementRecord.id != matched.id else {
+                    throw MemoryError.staleReviewTarget(
+                        matchedRecordID: targetID,
+                        reason: "Replacement record identity matches target record."
+                    )
+                }
+
+                let supersededTarget = try matched.withUpdatedFields(
+                    status: .superseded,
+                    updatedAt: now,
+                    configuration: configuration
+                )
+                try repository.upsert(supersededTarget)
+
+                let supersedeLink = try MemoryRelationship(
+                    sourceID: replacementRecord.id,
+                    targetID: supersededTarget.id,
+                    type: .supersedes,
+                    createdAt: now
+                )
+                try repository.addRelationship(supersedeLink)
+
+                let updatedItem = item.withResolution(.supersededMatched, resolvedAt: now, configuration: configuration)
+                try repository.upsertReviewItem(updatedItem)
+                return .superseded(
+                    reviewItem: updatedItem,
+                    replacement: replacementRecord,
+                    supersededTarget: supersededTarget,
+                    relationship: supersedeLink
+                )
+
+            case .dismiss:
+                let updatedItem = item.withResolution(.dismissed, resolvedAt: now, configuration: configuration)
+                try repository.upsertReviewItem(updatedItem)
+                return .dismissed(reviewItem: updatedItem)
+            }
+        }
     }
 
     // MARK: - Portable Export & Validated Import

@@ -12,6 +12,7 @@ public final class SQLiteMemoryStore: MemoryRepository {
     public private(set) var didRecoverFromCorruption: Bool = false
 
     private var db: OpaquePointer?
+    private var transactionDepth: Int = 0
 
     public static func defaultStorageURL() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -357,9 +358,189 @@ public final class SQLiteMemoryStore: MemoryRepository {
     public func clearAll() throws {
         let db = try requireConnection()
         try inTransaction(db: db) {
+            try execute(sql: "DELETE FROM memory_review_queue;", on: db)
             try execute(sql: "DELETE FROM memory_relationships;", on: db)
             try execute(sql: "DELETE FROM memories;", on: db)
         }
+    }
+
+    public func performTransaction<T>(_ work: () throws -> T) throws -> T {
+        let db = try requireConnection()
+        return try inTransaction(db: db, work)
+    }
+
+    public func upsertReviewItem(_ item: MemoryReviewItem) throws {
+        let db = try requireConnection()
+        let tagsJSON = try encodeStrings(item.tags)
+        let reasonsJSON = try encodeStrings(item.reasonCodeRawValues)
+
+        let sql = """
+        INSERT INTO memory_review_queue (
+            id, proposed_category, proposed_content, normalized_content, match_relation,
+            matched_record_id, similarity, quality_score, classification_confidence,
+            tags_json, reason_codes_json, decision_kind, resolution, created_at, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            proposed_category = excluded.proposed_category,
+            proposed_content = excluded.proposed_content,
+            normalized_content = excluded.normalized_content,
+            match_relation = excluded.match_relation,
+            matched_record_id = excluded.matched_record_id,
+            similarity = excluded.similarity,
+            quality_score = excluded.quality_score,
+            classification_confidence = excluded.classification_confidence,
+            tags_json = excluded.tags_json,
+            reason_codes_json = excluded.reason_codes_json,
+            decision_kind = excluded.decision_kind,
+            resolution = excluded.resolution,
+            created_at = excluded.created_at,
+            resolved_at = excluded.resolved_at;
+        """
+
+        try inTransaction(db: db) {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw lastSQLiteError(on: db, context: "Failed to prepare upsertReviewItem")
+            }
+            defer { sqlite3_finalize(stmt) }
+
+            bindText(stmt, index: 1, value: item.id.uuidString)
+            bindText(stmt, index: 2, value: item.proposedCategory.rawValue)
+            bindText(stmt, index: 3, value: item.proposedContent)
+            bindText(stmt, index: 4, value: item.normalizedContent)
+            bindText(stmt, index: 5, value: item.matchRelation.rawValue)
+            bindOptionalText(stmt, index: 6, value: item.matchedRecordID?.uuidString)
+            sqlite3_bind_double(stmt, 7, item.similarity)
+            sqlite3_bind_double(stmt, 8, item.qualityScore)
+            sqlite3_bind_double(stmt, 9, item.classificationConfidence)
+            bindText(stmt, index: 10, value: tagsJSON)
+            bindText(stmt, index: 11, value: reasonsJSON)
+            bindText(stmt, index: 12, value: item.decisionKind.rawValue)
+            bindText(stmt, index: 13, value: item.resolution.rawValue)
+            sqlite3_bind_double(stmt, 14, item.createdAt.timeIntervalSince1970)
+            if let resolvedAt = item.resolvedAt {
+                sqlite3_bind_double(stmt, 15, resolvedAt.timeIntervalSince1970)
+            } else {
+                sqlite3_bind_null(stmt, 15)
+            }
+
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw lastSQLiteError(on: db, context: "Failed to step upsertReviewItem")
+            }
+        }
+    }
+
+    public func fetchReviewItem(id: UUID) throws -> MemoryReviewItem? {
+        let db = try requireConnection()
+        let sql = """
+        SELECT id, proposed_category, proposed_content, match_relation, matched_record_id,
+               similarity, quality_score, classification_confidence, tags_json,
+               reason_codes_json, decision_kind, resolution, created_at, resolved_at
+        FROM memory_review_queue WHERE id = ? LIMIT 1;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw lastSQLiteError(on: db, context: "Failed to prepare fetchReviewItem")
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: id.uuidString)
+        if sqlite3_step(stmt) == SQLITE_ROW {
+            return try decodeReviewItem(stmt: stmt)
+        }
+        return nil
+    }
+
+    public func findPendingReviewItem(category: MemoryCategory, normalizedContent: String) throws -> MemoryReviewItem? {
+        let db = try requireConnection()
+        let sql = """
+        SELECT id, proposed_category, proposed_content, match_relation, matched_record_id,
+               similarity, quality_score, classification_confidence, tags_json,
+               reason_codes_json, decision_kind, resolution, created_at, resolved_at
+        FROM memory_review_queue
+        WHERE proposed_category = ? AND normalized_content = ? AND resolution = 'pending'
+        ORDER BY created_at DESC
+        LIMIT 1;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw lastSQLiteError(on: db, context: "Failed to prepare findPendingReviewItem")
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: category.rawValue)
+        bindText(stmt, index: 2, value: normalizedContent)
+        if sqlite3_step(stmt) == SQLITE_ROW {
+            return try decodeReviewItem(stmt: stmt)
+        }
+        return nil
+    }
+
+    public func fetchReviewItems(resolution: MemoryReviewResolution?, limit: Int) throws -> [MemoryReviewItem] {
+        let db = try requireConnection()
+        let boundedLimit = min(max(1, limit), configuration.maxPendingReviewItems)
+        let whereClause = resolution != nil ? "WHERE resolution = ?" : ""
+        let sql = """
+        SELECT id, proposed_category, proposed_content, match_relation, matched_record_id,
+               similarity, quality_score, classification_confidence, tags_json,
+               reason_codes_json, decision_kind, resolution, created_at, resolved_at
+        FROM memory_review_queue
+        \(whereClause)
+        ORDER BY created_at DESC
+        LIMIT ?;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw lastSQLiteError(on: db, context: "Failed to prepare fetchReviewItems")
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        if let resolution {
+            bindText(stmt, index: 1, value: resolution.rawValue)
+            sqlite3_bind_int(stmt, 2, Int32(boundedLimit))
+        } else {
+            sqlite3_bind_int(stmt, 1, Int32(boundedLimit))
+        }
+
+        var items: [MemoryReviewItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            items.append(try decodeReviewItem(stmt: stmt))
+        }
+        return items
+    }
+
+    public func countPendingReviewItems() throws -> Int {
+        let db = try requireConnection()
+        let sql = "SELECT COUNT(*) FROM memory_review_queue WHERE resolution = 'pending';"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw lastSQLiteError(on: db, context: "Failed to prepare countPendingReviewItems")
+        }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else {
+            throw lastSQLiteError(on: db, context: "Failed to step countPendingReviewItems")
+        }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    public func purgeResolvedReviewItems(olderThan cutoff: Date) throws -> Int {
+        let db = try requireConnection()
+        var purged = 0
+        try inTransaction(db: db) {
+            let sql = """
+            DELETE FROM memory_review_queue
+            WHERE resolution != 'pending' AND resolved_at IS NOT NULL AND resolved_at <= ?;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw lastSQLiteError(on: db, context: "Failed to prepare purgeResolvedReviewItems")
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, cutoff.timeIntervalSince1970)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw lastSQLiteError(on: db, context: "Failed to execute purgeResolvedReviewItems")
+            }
+            purged = Int(sqlite3_changes(db))
+        }
+        return purged
     }
 
     public func addRelationship(_ relationship: MemoryRelationship) throws {
@@ -537,13 +718,20 @@ public final class SQLiteMemoryStore: MemoryRepository {
             try inTransaction(db: db) {
                 try createSchemaV1(on: db)
                 try migrateV1ToV2(on: db)
+                try migrateV2ToV3(on: db)
             }
-            version = 2
+            version = 3
         } else if version == 1 {
             try inTransaction(db: db) {
                 try migrateV1ToV2(on: db)
+                try migrateV2ToV3(on: db)
             }
-            version = 2
+            version = 3
+        } else if version == 2 {
+            try inTransaction(db: db) {
+                try migrateV2ToV3(on: db)
+            }
+            version = 3
         }
     }
 
@@ -602,6 +790,32 @@ public final class SQLiteMemoryStore: MemoryRepository {
         PRAGMA user_version = 2;
         """
         try execute(sql: v2Finish, on: db)
+    }
+
+    private func migrateV2ToV3(on db: OpaquePointer) throws {
+        let v3SQL = """
+        CREATE TABLE IF NOT EXISTS memory_review_queue (
+            id TEXT PRIMARY KEY NOT NULL,
+            proposed_category TEXT NOT NULL,
+            proposed_content TEXT NOT NULL,
+            normalized_content TEXT NOT NULL,
+            match_relation TEXT NOT NULL,
+            matched_record_id TEXT REFERENCES memories(id) ON DELETE SET NULL,
+            similarity REAL NOT NULL,
+            quality_score REAL NOT NULL,
+            classification_confidence REAL NOT NULL,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            reason_codes_json TEXT NOT NULL DEFAULT '[]',
+            decision_kind TEXT NOT NULL,
+            resolution TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            resolved_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_review_queue_resolution ON memory_review_queue(resolution, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_review_queue_pending_norm ON memory_review_queue(proposed_category, normalized_content, resolution);
+        PRAGMA user_version = 3;
+        """
+        try execute(sql: v3SQL, on: db)
     }
 
     private func columnExists(named column: String, inTable table: String, on db: OpaquePointer) throws -> Bool {
@@ -671,13 +885,33 @@ public final class SQLiteMemoryStore: MemoryRepository {
         }
     }
 
-    private func inTransaction(db: OpaquePointer, _ work: () throws -> Void) throws {
-        try execute(sql: "BEGIN IMMEDIATE;", on: db)
+    private func inTransaction<T>(db: OpaquePointer, _ work: () throws -> T) throws -> T {
+        if transactionDepth == 0 {
+            try execute(sql: "BEGIN IMMEDIATE;", on: db)
+            transactionDepth = 1
+            defer { transactionDepth = 0 }
+            do {
+                let result = try work()
+                try execute(sql: "COMMIT;", on: db)
+                return result
+            } catch {
+                try? execute(sql: "ROLLBACK;", on: db)
+                throw error
+            }
+        }
+
+        let depth = transactionDepth
+        let savepoint = "echo_sp_\(depth)"
+        try execute(sql: "SAVEPOINT \(savepoint);", on: db)
+        transactionDepth = depth + 1
+        defer { transactionDepth = depth }
         do {
-            try work()
-            try execute(sql: "COMMIT;", on: db)
+            let result = try work()
+            try execute(sql: "RELEASE SAVEPOINT \(savepoint);", on: db)
+            return result
         } catch {
-            try? execute(sql: "ROLLBACK;", on: db)
+            try? execute(sql: "ROLLBACK TO SAVEPOINT \(savepoint);", on: db)
+            try? execute(sql: "RELEASE SAVEPOINT \(savepoint);", on: db)
             throw error
         }
     }
@@ -706,7 +940,11 @@ public final class SQLiteMemoryStore: MemoryRepository {
     }
 
     private func encodeTags(_ tags: [String]) throws -> String {
-        let data = try JSONEncoder().encode(tags)
+        try encodeStrings(tags)
+    }
+
+    private func encodeStrings(_ values: [String]) throws -> String {
+        let data = try JSONEncoder().encode(values)
         return String(data: data, encoding: .utf8) ?? "[]"
     }
 
@@ -784,6 +1022,51 @@ public final class SQLiteMemoryStore: MemoryRepository {
             targetID: targetID,
             type: type,
             createdAt: createdAt
+        )
+    }
+
+    private func decodeReviewItem(stmt: OpaquePointer?) throws -> MemoryReviewItem {
+        guard let idText = columnText(stmt, index: 0),
+              let id = UUID(uuidString: idText),
+              let catText = columnText(stmt, index: 1),
+              let category = MemoryCategory(rawValue: catText),
+              let content = columnText(stmt, index: 2),
+              let relationText = columnText(stmt, index: 3),
+              let relation = MemoryReviewMatchRelation(rawValue: relationText),
+              let decisionText = columnText(stmt, index: 10),
+              let decisionKind = MemoryReviewDecisionKind(rawValue: decisionText),
+              let resolutionText = columnText(stmt, index: 11),
+              let resolution = MemoryReviewResolution(rawValue: resolutionText) else {
+            throw MemoryError.corruptStorage("Corrupt memory review item row encountered.")
+        }
+
+        let matchedRecordID = columnText(stmt, index: 4).flatMap(UUID.init(uuidString:))
+        let similarity = sqlite3_column_double(stmt, 5)
+        let qualityScore = sqlite3_column_double(stmt, 6)
+        let classificationConfidence = sqlite3_column_double(stmt, 7)
+        let tagsJSON = columnText(stmt, index: 8) ?? "[]"
+        let reasonsJSON = columnText(stmt, index: 9) ?? "[]"
+        let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 12))
+        let resolvedAt: Date? = sqlite3_column_type(stmt, 13) == SQLITE_NULL
+            ? nil
+            : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13))
+
+        return try MemoryReviewItem(
+            id: id,
+            proposedCategory: category,
+            proposedContent: content,
+            matchRelation: relation,
+            matchedRecordID: matchedRecordID,
+            similarity: similarity,
+            qualityScore: qualityScore,
+            classificationConfidence: classificationConfidence,
+            tags: decodeTags(from: tagsJSON),
+            reasonCodeRawValues: decodeTags(from: reasonsJSON),
+            decisionKind: decisionKind,
+            resolution: resolution,
+            createdAt: createdAt,
+            resolvedAt: resolvedAt,
+            configuration: configuration
         )
     }
 

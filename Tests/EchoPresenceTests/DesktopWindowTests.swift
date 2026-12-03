@@ -148,4 +148,85 @@ struct DesktopWindowTests {
         controller.close()
         #expect(controller.isVisible == false)
     }
+
+    @Test("DesktopWindowController updates opacity and character scale with edge clamping and attribute preservation")
+    @MainActor
+    func opacityAndCharacterScale() throws {
+        let controller = DesktopWindowController(
+            configuration: DesktopWindowConfiguration(size: CGSize(width: 240, height: 240)),
+            screenProvider: { [Self.primaryScreen] }
+        )
+        let renderer = DesktopRenderer()
+
+        let panel = controller.createWindowIfNeeded()
+        let contentView = try #require(controller.contentView)
+        contentView.onBoundsSizeChanged = { [weak renderer] size in
+            renderer?.updateSize(size)
+        }
+        renderer.attach(to: contentView)
+        defer {
+            renderer.shutdown()
+            controller.close()
+        }
+
+        // Opacity clamping & persistence across subsequent level/mouse-event updates.
+        controller.setOpacity(0.10)
+        #expect(controller.configuration.windowOpacity == DesktopWindowConfiguration.minOpacity)
+        #expect(abs(Double(panel.alphaValue) - DesktopWindowConfiguration.minOpacity) < 0.001)
+
+        // Move to right edge then scale up to verify visibleFrame containment.
+        controller.setPosition(CGPoint(x: 1200, y: 120), clampToVisibleFrame: true)
+        controller.setCharacterScale(1.50)
+        #expect(controller.configuration.characterScale == 1.50)
+        #expect(panel.frame.size == CGSize(width: 360, height: 360))
+        #expect(Self.primaryScreen.visibleFrame.contains(panel.frame))
+        #expect(renderer.scene?.size == CGSize(width: 360, height: 360))
+
+        // Preserve opacity and scale across unrelated configuration updates.
+        controller.setIgnoresMouseEvents(false)
+        controller.setWindowLevel(.normal)
+        #expect(controller.configuration.windowOpacity == DesktopWindowConfiguration.minOpacity)
+        #expect(controller.configuration.characterScale == 1.50)
+
+        // Scale down cleanly.
+        controller.setCharacterScale(0.10)
+        #expect(controller.configuration.characterScale == DesktopWindowConfiguration.minCharacterScale)
+        #expect(panel.frame.size == CGSize(width: 156, height: 156))
+    }
+
+    @Test("DesktopWindowController restores saved origins safely across secondary display disconnect and invalid coordinates")
+    @MainActor
+    func savedOriginRestorationAndDisconnectRecovery() {
+        var activeScreens = [Self.primaryScreen, Self.leftSecondaryScreen]
+        let controller = DesktopWindowController(
+            configuration: DesktopWindowConfiguration(size: CGSize(width: 240, height: 240)),
+            screenProvider: { activeScreens }
+        )
+        defer { controller.close() }
+
+        // Valid secondary monitor origin restores directly inside secondary visibleFrame.
+        let restoredSecondary = controller.restoreWindowOrigin(CGPoint(x: -1100, y: 280))
+        #expect(restoredSecondary == true)
+        #expect(controller.panel?.frame.origin == CGPoint(x: -1100, y: 280))
+
+        // After external monitor disconnects, restoring the stale negative origin clamps onto primary visibleFrame.
+        activeScreens = [Self.primaryScreen]
+        let restoredAfterDisconnect = controller.restoreWindowOrigin(CGPoint(x: -1100, y: 280))
+        #expect(restoredAfterDisconnect == true)
+        if let frame = controller.panel?.frame {
+            #expect(Self.primaryScreen.visibleFrame.contains(frame))
+        } else {
+            Issue.record("Expected panel frame after disconnected origin restoration")
+        }
+
+        // Nil or non-finite origin falls back safely to default primary placement.
+        #expect(controller.restoreWindowOrigin(nil) == false)
+        if let defaultFrame = controller.panel?.frame {
+            #expect(Self.primaryScreen.visibleFrame.contains(defaultFrame))
+        }
+        #expect(controller.restoreWindowOrigin(CGPoint(x: CGFloat.nan, y: 200)) == false)
+        if let recoveredFrame = controller.panel?.frame {
+            #expect(Self.primaryScreen.visibleFrame.contains(recoveredFrame))
+        }
+    }
 }

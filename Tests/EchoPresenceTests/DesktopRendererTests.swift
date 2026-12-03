@@ -174,4 +174,98 @@ struct DesktopRendererTests {
 
         renderer.shutdown()
     }
+
+    @Test("RenderingConfiguration clamps idle FPS bounds and preserves adaptive pacing defaults")
+    func idleRenderingConfigurationBounds() {
+        let defaults = RenderingConfiguration()
+        #expect(defaults.idlePreferredFramesPerSecond == 15)
+        #expect(defaults.adaptiveIdlePacingEnabled == true)
+
+        let clampedLow = RenderingConfiguration(idlePreferredFramesPerSecond: 1)
+        #expect(clampedLow.idlePreferredFramesPerSecond == 5)
+
+        let clampedHigh = RenderingConfiguration(idlePreferredFramesPerSecond: 60)
+        #expect(clampedHigh.idlePreferredFramesPerSecond == 30)
+    }
+
+    @Test("RenderPacingPolicy enforces pause, instantaneous responsive ramp-up, and 15 FPS stationary idle")
+    @MainActor
+    func renderPacingPolicyAndDesktopRendererIntegration() throws {
+        let config = RenderingConfiguration(preferredFramesPerSecond: 60, idlePreferredFramesPerSecond: 15)
+
+        // 1. Hidden or sleeping always pauses regardless of interaction flags.
+        let hiddenDecision = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isWindowVisible: false, isHovering: true, isMoving: true),
+            configuration: config
+        )
+        #expect(hiddenDecision.mode == .paused)
+        #expect(hiddenDecision.isPaused == true)
+
+        let sleepDecision = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isWindowVisible: true, isSystemSleeping: true, isUserInteracting: true),
+            configuration: config
+        )
+        #expect(sleepDecision.mode == .paused)
+        #expect(sleepDecision.isPaused == true)
+
+        // 2. Stationary visible idle -> 15 FPS low-power mode.
+        let idleInputs = RenderPacingInputs(
+            isWindowVisible: true,
+            isSystemSleeping: false,
+            isAdaptivePacingEnabled: true,
+            isUserInteracting: false,
+            isHovering: false,
+            isMoving: false,
+            behaviorMode: .resting,
+            animationState: .idle
+        )
+        let idleDecision = RenderPacingPolicy.resolve(inputs: idleInputs, configuration: config)
+        #expect(idleDecision == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        // 3. Hover, interaction, movement, wandering, or transient animation ramp to 60 FPS immediately.
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isHovering: true),
+            configuration: config
+        ).mode == .responsive)
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isMoving: true),
+            configuration: config
+        ).targetFramesPerSecond == 60)
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(behaviorMode: .wandering),
+            configuration: config
+        ).mode == .responsive)
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.interactionTapReact)),
+            configuration: config
+        ).mode == .responsive)
+
+        // 4. Adaptive disabled stays at responsive 60 FPS.
+        let disabledDecision = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isAdaptivePacingEnabled: false),
+            configuration: config
+        )
+        #expect(disabledDecision == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // 5. DesktopRenderer applies pacing transitions cleanly onto live SKView.
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer(configuration: config)
+        renderer.attach(to: hostView)
+        let renderView = try #require(renderer.renderView)
+
+        _ = renderer.updatePacing(for: idleInputs)
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderer.isPaused == false)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(isHovering: true))
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(isSystemSleeping: true))
+        #expect(renderer.currentPacingMode == .paused)
+        #expect(renderer.isPaused == true)
+
+        renderer.shutdown()
+    }
 }

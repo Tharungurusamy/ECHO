@@ -98,30 +98,77 @@ public final class DesktopWindowController {
 
     /// Updates click-through behaviour dynamically.
     public func setIgnoresMouseEvents(_ ignores: Bool) {
-        configuration = DesktopWindowConfiguration(
-            size: configuration.size,
-            placement: configuration.placement,
-            windowLevel: configuration.windowLevel,
-            ignoresMouseEvents: ignores,
-            joinsAllSpaces: configuration.joinsAllSpaces,
-            stationaryInExpose: configuration.stationaryInExpose,
-            excludesFromWindowCycle: configuration.excludesFromWindowCycle
-        )
+        configuration = configuration.with(ignoresMouseEvents: ignores)
         panel?.ignoresMouseEvents = ignores
     }
 
     /// Updates the desktop window level preset dynamically.
     public func setWindowLevel(_ windowLevel: DesktopWindowLevel) {
-        configuration = DesktopWindowConfiguration(
-            size: configuration.size,
-            placement: configuration.placement,
-            windowLevel: windowLevel,
-            ignoresMouseEvents: configuration.ignoresMouseEvents,
-            joinsAllSpaces: configuration.joinsAllSpaces,
-            stationaryInExpose: configuration.stationaryInExpose,
-            excludesFromWindowCycle: configuration.excludesFromWindowCycle
-        )
+        configuration = configuration.with(windowLevel: windowLevel)
         panel?.level = windowLevel.nsWindowLevel
+    }
+
+    /// Updates bounded desktop window opacity (`[0.35, 1.0]`).
+    public func setOpacity(_ opacity: Double) {
+        configuration = configuration.with(windowOpacity: opacity)
+        panel?.alphaValue = CGFloat(configuration.windowOpacity)
+    }
+
+    /// Updates bounded character/window scale (`[0.65, 1.50]`), anchoring near current center and clamping inside display bounds.
+    public func setCharacterScale(_ scale: Double) {
+        let updated = configuration.with(characterScale: scale)
+        configuration = updated
+        guard let targetPanel = panel else {
+            return
+        }
+
+        let newSize = updated.effectiveWindowSize
+        let currentFrame = targetPanel.frame
+        let centeredOrigin = CGPoint(
+            x: currentFrame.midX - (newSize.width / 2.0),
+            y: currentFrame.midY - (newSize.height / 2.0)
+        )
+        let candidateFrame = CGRect(origin: centeredOrigin, size: newSize)
+        let screens = screenProvider()
+        let resolvedOrigin: CGPoint
+        if let targetScreen = ScreenGeometry.targetScreen(for: candidateFrame, from: screens)
+            ?? ScreenGeometry.primaryScreen(from: screens) {
+            resolvedOrigin = ScreenGeometry.clampOrigin(centeredOrigin, windowSize: newSize, within: targetScreen.visibleFrame)
+        } else {
+            resolvedOrigin = centeredOrigin
+        }
+        targetPanel.setFrame(CGRect(origin: resolvedOrigin, size: newSize), display: true)
+    }
+
+    /// Restores a previously saved desktop origin safely across monitor topology changes,
+    /// falling back to default placement if `savedOrigin` is missing, non-finite, or no displays are available.
+    @discardableResult
+    public func restoreWindowOrigin(_ savedOrigin: CGPoint?) -> Bool {
+        let targetPanel = createWindowIfNeeded()
+        let screens = screenProvider()
+        guard let savedOrigin,
+              savedOrigin.x.isFinite,
+              savedOrigin.y.isFinite,
+              !screens.isEmpty else {
+            repositionToDefault()
+            return false
+        }
+
+        let size = targetPanel.frame.size
+        let candidate = CGRect(origin: savedOrigin, size: size)
+        guard let targetScreen = ScreenGeometry.targetScreen(for: candidate, from: screens)
+            ?? ScreenGeometry.primaryScreen(from: screens) else {
+            repositionToDefault()
+            return false
+        }
+
+        let clampedOrigin = ScreenGeometry.clampOrigin(
+            savedOrigin,
+            windowSize: size,
+            within: targetScreen.visibleFrame
+        )
+        targetPanel.setFrameOrigin(clampedOrigin)
+        return true
     }
 
     /// Re-clamps the managed window inside the nearest valid display's visible frame.
@@ -156,16 +203,17 @@ public final class DesktopWindowController {
     }
 
     private func computeInitialFrame() -> CGRect {
+        let scaledSize = configuration.effectiveWindowSize
         let screens = screenProvider()
         guard let primary = ScreenGeometry.primaryScreen(from: screens) else {
-            return CGRect(origin: .zero, size: configuration.size)
+            return CGRect(origin: .zero, size: scaledSize)
         }
         let origin = ScreenGeometry.initialOrigin(
-            for: configuration.size,
+            for: scaledSize,
             in: primary,
             placement: configuration.placement
         )
-        return CGRect(origin: origin, size: configuration.size)
+        return CGRect(origin: origin, size: scaledSize)
     }
 
     private func observeScreenChangesIfNeeded() {

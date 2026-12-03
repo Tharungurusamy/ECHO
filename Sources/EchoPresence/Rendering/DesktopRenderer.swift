@@ -9,6 +9,10 @@ public final class DesktopRenderer {
     public private(set) var scene: EchoRenderScene?
     public private(set) var isAttached: Bool = false
     public private(set) var isPaused: Bool = false
+    public private(set) var currentPacingMode: RenderPacingMode = .responsive
+    public var currentPreferredFramesPerSecond: Int {
+        renderView?.preferredFramesPerSecond ?? configuration.preferredFramesPerSecond
+    }
     public var onPointerEvent: ((PointerEvent) -> Void)? {
         didSet {
             renderView?.onPointerEvent = onPointerEvent
@@ -60,11 +64,15 @@ public final class DesktopRenderer {
             if configuration.pausesWhenHidden {
                 setPaused(false)
             }
+            if currentPacingMode == .paused {
+                currentPacingMode = .responsive
+            }
             scene?.animationCoordinator.resume()
         } else {
             scene?.animationCoordinator.pause()
             if configuration.pausesWhenHidden {
                 setPaused(true)
+                currentPacingMode = .paused
             }
         }
     }
@@ -80,10 +88,28 @@ public final class DesktopRenderer {
         renderView?.preferredFramesPerSecond = min(max(1, fps), 120)
     }
 
+    /// Applies a resolved `RenderPacingDecision` cleanly to SpriteKit view/scene pause state and FPS.
+    public func applyPacing(_ decision: RenderPacingDecision) {
+        currentPacingMode = decision.mode
+        setPaused(decision.isPaused)
+        if !decision.isPaused {
+            setPreferredFramesPerSecond(decision.targetFramesPerSecond)
+        }
+    }
+
+    /// Resolves and applies adaptive pacing from current desktop runtime state inputs.
+    @discardableResult
+    public func updatePacing(for inputs: RenderPacingInputs) -> RenderPacingDecision {
+        let decision = RenderPacingPolicy.resolve(inputs: inputs, configuration: configuration)
+        applyPacing(decision)
+        return decision
+    }
+
     /// Cleanly tears down animations, scene presentation, and detaches the rendering view.
     public func shutdown() {
         scene?.animationCoordinator.stop(immediate: true)
         setPaused(true)
+        currentPacingMode = .paused
         renderView?.presentScene(nil)
         renderView?.removeFromSuperview()
         scene = nil

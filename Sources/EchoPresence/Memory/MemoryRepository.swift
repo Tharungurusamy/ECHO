@@ -35,6 +35,14 @@ public protocol MemoryRepository: AnyObject {
     func fetchRelationships(for memoryID: UUID) throws -> [MemoryRelationship]
     func fetchAllRelationships() throws -> [MemoryRelationship]
 
+    func performTransaction<T>(_ work: () throws -> T) throws -> T
+    func upsertReviewItem(_ item: MemoryReviewItem) throws
+    func fetchReviewItem(id: UUID) throws -> MemoryReviewItem?
+    func findPendingReviewItem(category: MemoryCategory, normalizedContent: String) throws -> MemoryReviewItem?
+    func fetchReviewItems(resolution: MemoryReviewResolution?, limit: Int) throws -> [MemoryReviewItem]
+    func countPendingReviewItems() throws -> Int
+    func purgeResolvedReviewItems(olderThan cutoff: Date) throws -> Int
+
     func shutdown()
 }
 
@@ -46,6 +54,7 @@ public final class InMemoryMemoryStore: MemoryRepository {
 
     private var records: [UUID: MemoryRecord] = [:]
     private var relationships: [UUID: MemoryRelationship] = [:]
+    private var reviewItems: [UUID: MemoryReviewItem] = [:]
 
     public init(configuration: MemoryConfiguration = MemoryConfiguration()) {
         self.configuration = configuration
@@ -114,6 +123,14 @@ public final class InMemoryMemoryStore: MemoryRepository {
     public func hardDelete(id: UUID) throws -> Bool {
         let existed = records.removeValue(forKey: id) != nil
         relationships = relationships.filter { $0.value.sourceID != id && $0.value.targetID != id }
+        for (reviewID, item) in reviewItems where item.matchedRecordID == id {
+            reviewItems[reviewID] = item.withResolution(
+                item.resolution,
+                resolvedAt: item.resolvedAt,
+                matchedRecordID: .some(nil),
+                configuration: configuration
+            )
+        }
         return existed
     }
 
@@ -121,6 +138,14 @@ public final class InMemoryMemoryStore: MemoryRepository {
         let targets = records.values.filter { $0.status == .deleted && $0.updatedAt <= cutoff }.map(\.id)
         for id in targets {
             records.removeValue(forKey: id)
+            for (reviewID, item) in reviewItems where item.matchedRecordID == id {
+                reviewItems[reviewID] = item.withResolution(
+                    item.resolution,
+                    resolvedAt: item.resolvedAt,
+                    matchedRecordID: .some(nil),
+                    configuration: configuration
+                )
+            }
         }
         return targets.count
     }
@@ -128,6 +153,7 @@ public final class InMemoryMemoryStore: MemoryRepository {
     public func clearAll() throws {
         records.removeAll()
         relationships.removeAll()
+        reviewItems.removeAll()
     }
 
     public func addRelationship(_ relationship: MemoryRelationship) throws {
@@ -175,6 +201,62 @@ public final class InMemoryMemoryStore: MemoryRepository {
                 (records[$0.targetID]?.status ?? .deleted) != .deleted
             }
             .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    public func performTransaction<T>(_ work: () throws -> T) throws -> T {
+        let savedRecords = records
+        let savedRelationships = relationships
+        let savedReviewItems = reviewItems
+        do {
+            return try work()
+        } catch {
+            records = savedRecords
+            relationships = savedRelationships
+            reviewItems = savedReviewItems
+            throw error
+        }
+    }
+
+    public func upsertReviewItem(_ item: MemoryReviewItem) throws {
+        reviewItems[item.id] = item
+    }
+
+    public func fetchReviewItem(id: UUID) throws -> MemoryReviewItem? {
+        reviewItems[id]
+    }
+
+    public func findPendingReviewItem(category: MemoryCategory, normalizedContent: String) throws -> MemoryReviewItem? {
+        reviewItems.values
+            .filter { $0.proposedCategory == category && $0.normalizedContent == normalizedContent && $0.resolution == .pending }
+            .sorted { $0.createdAt > $1.createdAt }
+            .first
+    }
+
+    public func fetchReviewItems(resolution: MemoryReviewResolution?, limit: Int) throws -> [MemoryReviewItem] {
+        let boundedLimit = min(max(1, limit), configuration.maxPendingReviewItems)
+        return Array(
+            reviewItems.values
+                .filter { resolution == nil || $0.resolution == resolution }
+                .sorted { $0.createdAt > $1.createdAt }
+                .prefix(boundedLimit)
+        )
+    }
+
+    public func countPendingReviewItems() throws -> Int {
+        reviewItems.values.filter { $0.resolution == .pending }.count
+    }
+
+    public func purgeResolvedReviewItems(olderThan cutoff: Date) throws -> Int {
+        let targets = reviewItems.values.filter { item in
+            guard item.resolution != .pending, let resolvedAt = item.resolvedAt else {
+                return false
+            }
+            return resolvedAt <= cutoff
+        }.map(\.id)
+        for id in targets {
+            reviewItems.removeValue(forKey: id)
+        }
+        return targets.count
     }
 
     public func shutdown() {}

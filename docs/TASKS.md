@@ -1,18 +1,18 @@
 # ECHO — Active Tasks
 
 > **Active Macro Phase:** **Phase 1** — Desktop Body & Visual Foundation  
-> **Last Completed Milestone:** `A12` (`COMPLETED` — 2026-11-26)  
-> **Next Milestone:** `A13` / Phase B (`READY` — Awaiting User Approval)  
+> **Last Completed Milestone:** `A13` (`COMPLETED` — 2026-11-26)  
+> **Next Milestone:** `A14` / Phase B (`READY` — Awaiting User Approval)  
 > **Status Legend:** `[ ]` Pending | `[/]` In Progress | `[x]` Verified Complete | `[!]` Blocked
 
 ---
 
-## Milestone `A12` Task Checklist (`COMPLETED`)
+## Milestone `A13` Task Checklist (`COMPLETED`)
 
-- [x] **A12.1 — Memory Types & Schema:** Created `MemoryCategory`, `MemorySource` (explicit vs coarse vs derived vs imported provenance), `MemoryStatus`, `MemoryRelationshipType`, `MemoryRelationship`, bounded `MemoryConfiguration`, `MemoryRecord`, `MemoryCandidate`, `MemoryExportEnvelope`, and `MemoryError`.
-- [x] **A12.2 — Persistent SQLite Storage:** Created `MemoryRepository`, `InMemoryMemoryStore` fallback, and `SQLiteMemoryStore` using system `SQLite3` (`3.51.0`) under `~/Library/Application Support/ECHO/memory/` (`0700`/`0600`), WAL mode, atomic transactions, schema migration (`v1 -> v2`), and corruption quarantine recovery.
-- [x] **A12.3 — Coordinator, Retrieval & Lifecycle:** Created `MemoryRetrievalService` (deterministic lexical + importance/confidence/recency/provenance scoring, deleted/expired exclusion, 1-hop relationships), `MemoryLifecyclePolicy` (expiration/stale archival, tombstone purge, authoritative-preserving capacity pruning), and `MemoryCoordinator` (controlled creation, dedup/conflict preservation, full CRUD, `clearAllMemories()`, validated JSON export/import, Phase B AI compatibility protocols).
-- [x] **A12.4 — Lifecycle Integration & Verification:** Wired `memoryCoordinator` startup maintenance & `shutdown()` into `AppDelegate`; added `EchoMemoryTests` (`6` comprehensive suites) + updated `EchoAppTests` (`67/67` tests across `13` suites passed in `0.705s`), verified zero network API references, signed `dist/Echo.app`, and verified live GUI + Application Support SQLite permissions + 8s idle telemetry (`PID 10193`, `6.8%` idle CPU, `71744 KB` RSS, WindowServer `id=1287`, clean quit).
+- [x] **A13.1 — Types, Normalization & Segmentation:** Created `MemoryIntelligenceTypes`, `MemoryTextNormalizer`, and `MemoryStatementSegmenter` enforcing input length/control-character bounds, Unicode NFC & contraction comparison normalization, and quote/abbreviation/decimal-safe segmentation.
+- [x] **A13.2 — Signal Extraction, Classification & Scoring:** Created declarative `MemorySignalAnalyzer`, conservative `MemoryCategoryClassifier`, and bounded explainable `MemoryCandidateScorer` with typed `MemoryReasonCode`s and zero raw sensitive text logging.
+- [x] **A13.3 — Eligibility, Deduplication & Engine Integration:** Created `MemoryCandidateEligibilityPolicy` (rejecting & redacting sensitive health/political/religious/identity/credential content, temporary context, uncertainty), `MemoryDuplicateAnalyzer` (exact/normalized/near-duplicate/contradiction/supersession while protecting `.explicitUser`), and `MemoryCandidateEngine` respecting `setAutomaticCandidateProcessingEnabled(_:)`, `dryRun`, and A12 `MemoryCoordinator` submission; wired programmatically into `AppDelegate`.
+- [x] **A13.4 — Verification:** Added `EchoMemoryCandidateEngineTests` (`8` test suites covering A–I requirements) + updated `EchoAppTests` (`75/75` tests across `14` suites passed in `0.673s`), verified zero compiler warnings, zero network refs, zero direct SQLite in `Intelligence/`, signed `dist/Echo.app`, and live GUI launch (`PID 10931`, `5.6%` idle CPU, `69824 KB` RSS, WindowServer `id=1531`, clean quit).
 
 ---
 
@@ -30,9 +30,10 @@
 - [x] **`A10`** — Activity, Attention & Idle Awareness (`55/55` tests)
 - [x] **`A11`** — Personality, Emotional Simulation & Behavioral Depth (`61/61` tests)
 - [x] **`A12`** — Persistent Memory & Experience System (`67/67` tests)
+- [x] **`A13`** — Intelligent Memory Candidate Engine (`75/75` tests)
 
 ---
 
 ## Upcoming Milestones (Not Yet Active)
 
-- **`A13` / Phase B:** Awaiting user specification/approval.
+- **`A14` / Phase B:** Awaiting user specification/approval.

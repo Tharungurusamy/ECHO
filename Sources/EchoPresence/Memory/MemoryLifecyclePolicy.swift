@@ -1,22 +1,25 @@
 import Foundation
 
-/// Outcome of a deterministic lifecycle maintenance pass across persisted memories.
+/// Outcome of a deterministic lifecycle maintenance pass across persisted memories and resolved review history.
 public struct MemoryMaintenanceReport: Sendable, Equatable {
     public let archivedExpiredCount: Int
     public let archivedStaleExperienceCount: Int
     public let purgedDeletedCount: Int
     public let evictedCapacityCount: Int
+    public let purgedResolvedReviewCount: Int
 
     public init(
         archivedExpiredCount: Int = 0,
         archivedStaleExperienceCount: Int = 0,
         purgedDeletedCount: Int = 0,
-        evictedCapacityCount: Int = 0
+        evictedCapacityCount: Int = 0,
+        purgedResolvedReviewCount: Int = 0
     ) {
         self.archivedExpiredCount = archivedExpiredCount
         self.archivedStaleExperienceCount = archivedStaleExperienceCount
         self.purgedDeletedCount = purgedDeletedCount
         self.evictedCapacityCount = evictedCapacityCount
+        self.purgedResolvedReviewCount = purgedResolvedReviewCount
     }
 }
 
@@ -96,11 +99,18 @@ public struct MemoryLifecyclePolicy: Sendable, Equatable {
             }
         }
 
+        // Purge only resolved/dismissed review queue entries past retention; never evict .pending items.
+        let reviewPurgeCutoff = configuration.resolvedReviewRetentionAge > 0
+            ? now.addingTimeInterval(-configuration.resolvedReviewRetentionAge)
+            : now
+        let purgedResolvedReviewCount = try repository.purgeResolvedReviewItems(olderThan: reviewPurgeCutoff)
+
         return MemoryMaintenanceReport(
             archivedExpiredCount: archivedExpired,
             archivedStaleExperienceCount: archivedStale,
             purgedDeletedCount: purgedDeleted,
-            evictedCapacityCount: evictedCount
+            evictedCapacityCount: evictedCount,
+            purgedResolvedReviewCount: purgedResolvedReviewCount
         )
     }
 

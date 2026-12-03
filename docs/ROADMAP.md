@@ -47,7 +47,7 @@ flowchart LR
 
 | Order | Phase ID | Phase Name | Dependencies | Milestones | Status |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `PHASE-A` | Desktop Foundation | None | `A1`–`A12` | `COMPLETED` (`A1`–`A12` verified; Macro Phase 1 desktop foundation, context, activity, personality, & persistent memory complete) |
+| 1 | `PHASE-A` | Desktop Foundation | None | `A1`–`A13` | `COMPLETED` (`A1`–`A13` verified; Macro Phase 1 desktop foundation, memory, & candidate engine complete) |
 | 2 | `PHASE-B` | Character Visual System | `PHASE-A` | `B1`–`B5` | `PLANNED` |
 | 3 | `PHASE-C` | Movement System | `PHASE-B` | `C1`–`C5` | `PLANNED` |
 | 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `PLANNED` |

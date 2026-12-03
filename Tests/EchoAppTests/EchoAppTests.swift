@@ -154,7 +154,13 @@ struct EchoAppTests {
             .appendingPathComponent("echo-app-test-mem-\(UUID().uuidString)", isDirectory: true)
         let memoryDBURL = memoryDir.appendingPathComponent("echo_memory.sqlite3")
         let memoryCoordinator = try MemoryCoordinator(storageURL: memoryDBURL)
-        defer { try? FileManager.default.removeItem(at: memoryDir) }
+        let defaultsSuite = "com.echo.app-tests.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: defaultsSuite)!
+        let settingsStore = SettingsStore(userDefaults: isolatedDefaults)
+        defer {
+            try? FileManager.default.removeItem(at: memoryDir)
+            UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
+        }
 
         let delegate = AppDelegate(
             configuration: AppConfiguration(),
@@ -165,7 +171,13 @@ struct EchoAppTests {
             behaviorController: behaviorController,
             contextMonitor: contextMonitor,
             activityMonitor: activityMonitor,
-            memoryCoordinator: memoryCoordinator
+            memoryCoordinator: memoryCoordinator,
+            settingsStore: settingsStore,
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0
         )
 
         delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
@@ -253,6 +265,8 @@ struct EchoAppTests {
             category: .fact,
             content: "AppDelegate lifecycle test record"
         )
+        let candidateBatch = try delegate.candidateEngine.processText("I prefer short explanations.", dryRun: false)
+        #expect(candidateBatch.submittedCount == 1)
 
         delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app))
         #expect(delegate.lifecycleTracker.phase == .terminated)
@@ -271,5 +285,387 @@ struct EchoAppTests {
         let reopenedMemory = try MemoryCoordinator(storageURL: memoryDBURL)
         defer { reopenedMemory.shutdown() }
         #expect(try reopenedMemory.readMemory(id: savedRecord.id, recordAccess: false)?.content == "AppDelegate lifecycle test record")
+        #expect(try reopenedMemory.listMemories(category: .preference, source: .derivedSummary).count == 1)
+    }
+}
+
+// MARK: - Hermetic Mock & Stage 2C Integration Tests
+
+@MainActor
+private final class MockStatusItemProvider: StatusItemProviding {
+    var menu: NSMenu?
+    var isVisible: Bool = false
+    private(set) var configuredTitle: String = ""
+    private(set) var configuredSymbolName: String?
+    private(set) var configuredAccessibilityDescription: String = ""
+    private(set) var didInvalidate: Bool = false
+
+    func configureButton(title: String, systemSymbolName: String?, accessibilityDescription: String) {
+        configuredTitle = title
+        configuredSymbolName = systemSymbolName
+        configuredAccessibilityDescription = accessibilityDescription
+    }
+
+    func invalidate() {
+        didInvalidate = true
+        isVisible = false
+        menu = nil
+    }
+}
+
+@MainActor
+@Suite("Milestone A14 Stage 2C — Application Shell, Settings, Tray & Memory Review Integration")
+struct EchoAppStage2CTests {
+    private func makeHarness(
+        suiteName: String? = nil,
+        memoryStorageURL: URL? = nil,
+        memoryCoordinator: MemoryCoordinator? = nil,
+        activationPolicies: (@MainActor (NSApplication.ActivationPolicy) -> Void)? = nil,
+        activatedWindows: ((NSWindow) -> Void)? = nil,
+        onQuit: (@MainActor () -> Void)? = nil
+    ) throws -> (
+        delegate: AppDelegate,
+        settingsStore: SettingsStore,
+        mockStatusItem: MockStatusItemProvider,
+        suiteName: String,
+        tempDir: URL
+    ) {
+        let resolvedSuite = suiteName ?? "com.echo.stage2c.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: resolvedSuite)!
+        let settingsStore = SettingsStore(userDefaults: defaults)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-stage2c-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let dbURL = memoryStorageURL ?? tempDir.appendingPathComponent("echo_memory.sqlite3")
+
+        let screen = ScreenDescriptor(
+            id: "stage2c-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(
+            windowController: windowController,
+            movementController: movementController
+        )
+        let behaviorController = EchoBehaviorController(
+            windowController: windowController,
+            movementController: movementController,
+            interactionController: interactionController,
+            screenProvider: { [screen] }
+        )
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: true, usesEventDrivenMonitoring: true),
+            snapshotProvider: {
+                ForegroundApplicationSnapshot(applicationName: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", isFullscreen: false)
+            },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(idleThreshold: 60, awayThreshold: 300, monitoringInterval: 5),
+            inactivityProvider: { 5.0 },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+
+        let mockStatus = MockStatusItemProvider()
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(),
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            behaviorController: behaviorController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            memoryCoordinator: memoryCoordinator,
+            settingsStore: settingsStore,
+            statusItemProviderFactory: { mockStatus },
+            settingsActivationHandler: activatedWindows ?? { _ in },
+            activationPolicyApplier: activationPolicies ?? { _ in },
+            quitHandler: onQuit ?? {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: dbURL
+        )
+        return (delegate, settingsStore, mockStatus, resolvedSuite, tempDir)
+    }
+
+    @Test("AppDelegate applies persisted settings at startup, synchronizes live changes, respects relaunch visibility, and maintains adaptive FPS")
+    func settingsSynchronizationAndRelaunchPersistence() throws {
+        let suiteName = "com.echo.stage2c.relaunch.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        var recordedPolicies: [NSApplication.ActivationPolicy] = []
+        let h1 = try makeHarness(
+            suiteName: suiteName,
+            activationPolicies: { recordedPolicies.append($0) }
+        )
+        defer { try? FileManager.default.removeItem(at: h1.tempDir) }
+
+        let app = NSApplication.shared
+        h1.delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        h1.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+
+        // Clean launch defaults match A1-A13: .regular policy, visible, resting at 15 FPS low-power idle.
+        #expect(recordedPolicies.last == .regular)
+        #expect(h1.delegate.windowController.isVisible == true)
+        #expect(h1.delegate.renderer.currentPacingMode == .lowPowerIdle)
+        #expect(h1.delegate.renderer.currentPreferredFramesPerSecond == 15)
+        #expect(h1.delegate.hasScheduledMaintenanceTimer == true)
+        #expect(h1.delegate.memoryCoordinator.configuration.lifecycleMaintenanceInterval == 6 * 3_600)
+        #expect(h1.delegate.memoryCoordinator.lastMaintenanceReport != nil)
+
+        // Hover instantaneously ramps SpriteKit to 60 FPS responsive; exit steps cleanly back down to 15 FPS.
+        h1.delegate.interactionController.handle(.hoverEntered)
+        #expect(h1.delegate.renderer.currentPacingMode == .responsive)
+        #expect(h1.delegate.renderer.currentPreferredFramesPerSecond == 60)
+        h1.delegate.interactionController.handle(.hoverExited)
+        #expect(h1.delegate.renderer.currentPacingMode == .lowPowerIdle)
+        #expect(h1.delegate.renderer.currentPreferredFramesPerSecond == 15)
+
+        // Mutate settings live and verify immediate controller synchronization + persistence.
+        let origin = try #require(CodableWindowOrigin(point: CGPoint(x: 500, y: 300)))
+        h1.settingsStore.update { settings in
+            settings.windowOpacity = 0.65
+            settings.characterScale = 1.25
+            settings.windowLevel = .desktop
+            settings.personalityPreset = .curious
+            settings.adaptiveIdleFPS = false
+            settings.isActivityMonitoringEnabled = false
+            settings.allowsAutomaticMemoryProcessing = false
+            settings.isAutonomousBehaviorEnabled = false
+            settings.menuBarOnlyMode = true
+            settings.savedWindowOrigin = origin
+            settings.isDesktopPresenceVisible = false
+        }
+
+        #expect(h1.delegate.windowController.configuration.windowOpacity == 0.65)
+        #expect(h1.delegate.windowController.configuration.characterScale == 1.25)
+        #expect(h1.delegate.windowController.panel?.frame.size == CGSize(width: 300, height: 300))
+        #expect(h1.delegate.windowController.configuration.windowLevel == .desktop)
+        #expect(h1.delegate.behaviorController.personalityCoordinator.profile.preset == .curious)
+        #expect(h1.delegate.activityMonitor.isMonitoring == false)
+        #expect(h1.delegate.memoryCoordinator.allowsAutomaticCandidateProcessing == false)
+        #expect(h1.delegate.behaviorController.isAutonomousEnabled == false)
+        #expect(recordedPolicies.last == .accessory)
+        #expect(h1.delegate.windowController.isVisible == false)
+
+        // Clean termination cancels periodic maintenance timer and tears down tray/window.
+        h1.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app))
+        #expect(h1.delegate.hasScheduledMaintenanceTimer == false)
+        #expect(h1.delegate.statusBarController == nil)
+        #expect(h1.mockStatusItem.didInvalidate == true)
+
+        // Second launch with same UserDefaults suite honors persisted hidden visibility & settings.
+        var secondPolicies: [NSApplication.ActivationPolicy] = []
+        let h2 = try makeHarness(
+            suiteName: suiteName,
+            memoryStorageURL: h1.tempDir.appendingPathComponent("echo_memory.sqlite3"),
+            activationPolicies: { secondPolicies.append($0) }
+        )
+        defer {
+            h2.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app))
+            try? FileManager.default.removeItem(at: h2.tempDir)
+        }
+
+        h2.delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        h2.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+
+        #expect(secondPolicies.last == .accessory)
+        #expect(h2.delegate.windowController.isVisible == false)
+        #expect(h2.delegate.renderer.isPaused == true)
+        #expect(h2.delegate.contextMonitor.isMonitoring == false)
+        #expect(h2.delegate.behaviorController.personalityCoordinator.profile.preset == .curious)
+        #expect(h2.delegate.windowController.configuration.windowOpacity == 0.65)
+        #expect(h2.delegate.windowController.configuration.characterScale == 1.25)
+    }
+
+    @Test("StatusBarController stays accessible in accessory mode, reflects pending review state, and drives lazy SettingsWindowController")
+    func statusBarAndLazySettingsWindow() throws {
+        var activatedCount = 0
+        var quitCount = 0
+        let h = try makeHarness(
+            activatedWindows: { _ in activatedCount += 1 },
+            onQuit: { quitCount += 1 }
+        )
+        defer {
+            h.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+            try? FileManager.default.removeItem(at: h.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: h.suiteName)
+        }
+
+        h.delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: NSApplication.shared))
+        h.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+
+        let tray = try #require(h.delegate.statusBarController)
+        #expect(h.mockStatusItem.isVisible == true)
+        #expect(h.mockStatusItem.menu === tray.menu)
+        #expect(h.delegate.settingsWindowController.isWindowOpen == false)
+
+        // Seed conflict -> triggers pending review item badge in tray menu.
+        _ = try h.delegate.memoryCoordinator.createExplicitMemory(category: .preference, content: "I prefer dark mode.")
+        _ = try h.delegate.candidateEngine.processText("I prefer light mode.", dryRun: false)
+        tray.refresh()
+
+        let reviewItem = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.openMemoryReview.rawValue))
+        #expect(reviewItem.title.contains("1 Pending"))
+
+        // Switch into menuBarOnlyMode (.accessory) and trigger Settings from tray.
+        h.settingsStore.update { $0.menuBarOnlyMode = true }
+        let menuBarToggle = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.toggleMenuBarOnly.rawValue))
+        #expect(menuBarToggle.state == .on)
+
+        tray.menu.performActionForItem(at: tray.menu.index(of: reviewItem))
+        #expect(h.delegate.settingsWindowController.isWindowOpen == true)
+        #expect(activatedCount == 1)
+        #expect(h.delegate.settingsWindowController.activeViewModel?.selectedTab == .memory)
+        #expect(SettingsTab.allCases == [.presence, .behavior, .memory])
+
+        // Close Settings window -> lazy instance releases cleanly.
+        h.delegate.settingsWindowController.close()
+        #expect(h.delegate.settingsWindowController.isWindowOpen == false)
+        #expect(h.delegate.settingsWindowController.activeViewModel == nil)
+
+        // Visibility toggle via tray hides/shows ECHO cleanly.
+        let visItem = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.toggleVisibility.rawValue))
+        #expect(visItem.title == "Hide ECHO")
+        tray.menu.performActionForItem(at: tray.menu.index(of: visItem))
+        #expect(h.delegate.windowController.isVisible == false)
+        #expect(visItem.title == "Show ECHO")
+
+        // Quit menu item invokes clean quit handler.
+        let quitItem = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.quit.rawValue))
+        tray.menu.performActionForItem(at: tray.menu.index(of: quitItem))
+        #expect(quitCount == 1)
+    }
+
+    @Test("SettingsViewModel surfaces SQLite degraded fallback, resolves pending reviews safely, and reuses A12 export/import/clear")
+    func memoryGovernanceUIAndDegradedFallback() throws {
+        // 1. Point SQLite store URL to an existing non-directory file parent to force safe initialization failure -> ephemeral fallback.
+        let blockerDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-degraded-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: blockerDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: blockerDir) }
+        let blockingFile = blockerDir.appendingPathComponent("not-a-directory")
+        try Data("block".utf8).write(to: blockingFile)
+        let badDBURL = blockingFile.appendingPathComponent("echo_memory.sqlite3")
+
+        let degradedHarness = try makeHarness(memoryStorageURL: badDBURL)
+        defer {
+            degradedHarness.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+            try? FileManager.default.removeItem(at: degradedHarness.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: degradedHarness.suiteName)
+        }
+
+        degradedHarness.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+        if case .ephemeralFallback(let intended, let desc) = degradedHarness.delegate.memoryCoordinator.storeStatus {
+            #expect(intended == badDBURL)
+            #expect(!desc.isEmpty)
+        } else {
+            Issue.record("Expected ephemeralFallback when SQLite cannot open")
+        }
+        let degradedTray = try #require(degradedHarness.delegate.statusBarController)
+        let healthMenuItem = try #require(degradedTray.menu.item(withTag: StatusBarController.MenuTag.storeHealthHeader.rawValue))
+        #expect(healthMenuItem.isHidden == false)
+        #expect(healthMenuItem.title.contains("Ephemeral"))
+
+        // 2. Full healthy Memory tab flow: review queue, supersession confirmation, stale error, capacity diagnostics, and export/import/clear.
+        let healthy = try makeHarness()
+        defer {
+            healthy.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+            try? FileManager.default.removeItem(at: healthy.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: healthy.suiteName)
+        }
+        healthy.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+        healthy.delegate.openSettings(tab: .memory)
+        let vm = try #require(healthy.delegate.settingsWindowController.activeViewModel)
+
+        let explicitDark = try healthy.delegate.memoryCoordinator.createExplicitMemory(category: .preference, content: "I prefer dark mode.")
+        _ = try healthy.delegate.candidateEngine.processText("I prefer light mode.", dryRun: false)
+        vm.refreshMemoryState()
+
+        #expect(vm.pendingReviewItems.count == 1)
+        let pending = vm.pendingReviewItems[0]
+
+        // Unconfirmed supersession is rejected cleanly with diagnostic banner; item stays pending.
+        #expect(vm.supersedeReviewItem(id: pending.id, explicitUserConfirmed: false) == false)
+        #expect(vm.operationBanner?.isError == true)
+        #expect(vm.pendingReviewItems.count == 1)
+
+        // Confirmed supersession updates persisted store atomically and clears pending row.
+        #expect(vm.supersedeReviewItem(id: pending.id, explicitUserConfirmed: true) == true)
+        #expect(vm.pendingReviewItems.isEmpty)
+        #expect(try healthy.delegate.memoryCoordinator.readMemory(id: explicitDark.id, recordAccess: false)?.status == .superseded)
+
+        // Export -> Clear -> Import round-trip preserves memory and isolates SettingsStore cleanly.
+        let exportURL = healthy.tempDir.appendingPathComponent("export.json")
+        #expect(vm.writeExport(to: exportURL) == true)
+
+        healthy.settingsStore.update { $0.windowOpacity = 0.80 }
+        #expect(vm.clearAllMemoriesConfirmed() == true)
+        #expect(vm.totalStoredMemoryCount == 0)
+        #expect(healthy.settingsStore.settings.windowOpacity == 0.80) // Settings preserved cleanly on Clear Memories
+
+        let importReport = try #require(vm.importMemories(from: exportURL, mergePolicy: .skipExisting))
+        #expect(importReport.importedCount >= 2)
+        #expect(vm.totalStoredMemoryCount >= 2)
+
+        // Verify resetSettingsToDefaults() does not erase persisted memories.
+        vm.resetSettingsToDefaults()
+        #expect(healthy.settingsStore.settings == .default)
+        #expect(try healthy.delegate.memoryCoordinator.listMemories(includeArchived: true).count >= 2)
+
+        // Verify invalid import payload surfaces error banner safely without crashing.
+        #expect(vm.importMemories(from: Data("not-json".utf8)) == nil)
+        #expect(vm.operationBanner?.isError == true)
+
+        // Verify approveAsNew, dismiss, and stale-target banner error handling via SettingsViewModel.
+        _ = try healthy.delegate.candidateEngine.processText("I prefer light blue accents.", dryRun: false)
+        let explicitRoutine = try healthy.delegate.memoryCoordinator.createExplicitMemory(category: .routine, content: "I usually walk at 6pm.")
+        _ = try healthy.delegate.candidateEngine.processText("I usually walk at 7am.", dryRun: false)
+        let pendingApprove = try MemoryReviewItem(
+            proposedCategory: .fact,
+            proposedContent: "Project targets macOS 15.",
+            matchRelation: .nearDuplicateUncertainty,
+            matchedRecordID: nil,
+            similarity: 0.72,
+            qualityScore: 0.85,
+            classificationConfidence: 0.85,
+            decisionKind: .deferred
+        )
+        let pendingDismiss = try MemoryReviewItem(
+            proposedCategory: .fact,
+            proposedContent: "Temporary dismissed note.",
+            matchRelation: .nearDuplicateUncertainty,
+            matchedRecordID: nil,
+            similarity: 0.70,
+            qualityScore: 0.65,
+            classificationConfidence: 0.70,
+            decisionKind: .deferred
+        )
+        let staleItem = try MemoryReviewItem(
+            proposedCategory: .routine,
+            proposedContent: "I usually walk at 9pm.",
+            matchRelation: .potentialSupersession,
+            matchedRecordID: explicitRoutine.id,
+            similarity: 0.80,
+            qualityScore: 0.80,
+            classificationConfidence: 0.80,
+            decisionKind: .conflictReview
+        )
+        _ = try healthy.delegate.memoryCoordinator.enqueueReviewCandidate(pendingApprove)
+        _ = try healthy.delegate.memoryCoordinator.enqueueReviewCandidate(pendingDismiss)
+        _ = try healthy.delegate.memoryCoordinator.enqueueReviewCandidate(staleItem)
+        _ = try healthy.delegate.memoryCoordinator.deleteMemory(id: explicitRoutine.id)
+
+        vm.refreshMemoryState()
+        #expect(vm.approveReviewItem(id: pendingApprove.id) == true)
+        #expect(vm.dismissReviewItem(id: pendingDismiss.id) == true)
+        #expect(vm.supersedeReviewItem(id: staleItem.id, explicitUserConfirmed: true) == false)
+        #expect(vm.operationBanner?.isError == true)
+        #expect(vm.operationBanner?.message.contains("stale") == true)
     }
 }

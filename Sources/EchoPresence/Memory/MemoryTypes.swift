@@ -87,11 +87,15 @@ public enum MemoryError: Error, Equatable, Sendable {
     case importValidationFailed(String)
     case exportSizeExceeded(limit: Int)
     case automaticProcessingDisabled
+    case reviewItemNotFound(UUID)
+    case reviewItemAlreadyResolved(UUID)
+    case explicitConfirmationRequired
+    case staleReviewTarget(matchedRecordID: UUID?, reason: String)
 }
 
 /// Bounded configuration governing privacy, capacity, retention, and storage safety for ECHO's memory subsystem.
 public struct MemoryConfiguration: Sendable, Equatable {
-    public static let currentSchemaVersion: Int = 2
+    public static let currentSchemaVersion: Int = 3
 
     public let isMemoryCreationEnabled: Bool
     public let allowsAutomaticCandidateProcessing: Bool
@@ -105,6 +109,9 @@ public struct MemoryConfiguration: Sendable, Equatable {
     public let staleExperienceArchiveAge: TimeInterval
     public let deletedPurgeAge: TimeInterval
     public let recoverOnCorruption: Bool
+    public let maxPendingReviewItems: Int
+    public let resolvedReviewRetentionAge: TimeInterval
+    public let lifecycleMaintenanceInterval: TimeInterval
 
     public init(
         isMemoryCreationEnabled: Bool = true,
@@ -118,7 +125,10 @@ public struct MemoryConfiguration: Sendable, Equatable {
         maxExportBytes: Int = 2 * 1024 * 1024,
         staleExperienceArchiveAge: TimeInterval = 30 * 86_400,
         deletedPurgeAge: TimeInterval = 7 * 86_400,
-        recoverOnCorruption: Bool = true
+        recoverOnCorruption: Bool = true,
+        maxPendingReviewItems: Int = 200,
+        resolvedReviewRetentionAge: TimeInterval = 7 * 86_400,
+        lifecycleMaintenanceInterval: TimeInterval = 6 * 3_600
     ) {
         self.isMemoryCreationEnabled = isMemoryCreationEnabled
         self.allowsAutomaticCandidateProcessing = allowsAutomaticCandidateProcessing
@@ -136,6 +146,13 @@ public struct MemoryConfiguration: Sendable, Equatable {
             ? min(max(0.0, deletedPurgeAge), 365 * 86_400)
             : 7 * 86_400
         self.recoverOnCorruption = recoverOnCorruption
+        self.maxPendingReviewItems = min(max(10, maxPendingReviewItems), 2_000)
+        self.resolvedReviewRetentionAge = resolvedReviewRetentionAge.isFinite
+            ? min(max(60.0, resolvedReviewRetentionAge), 365 * 86_400)
+            : 7 * 86_400
+        self.lifecycleMaintenanceInterval = lifecycleMaintenanceInterval.isFinite
+            ? min(max(300.0, lifecycleMaintenanceInterval), 7 * 86_400)
+            : 6 * 3_600
     }
 }
 
@@ -373,3 +390,186 @@ public struct MemoryExportEnvelope: Codable, Sendable, Equatable {
         self.relationships = relationships
     }
 }
+
+/// Surfaces whether ECHO's persistent SQLite store is healthy or fell back to ephemeral storage.
+public enum MemoryStoreStatus: Sendable, Equatable {
+    case persistentSQLite(storageURL: URL, recoveredFromCorruption: Bool)
+    case ephemeralFallback(intendedURL: URL?, errorDescription: String)
+}
+
+/// Pipeline classification indicating why a candidate entered human review.
+public enum MemoryReviewDecisionKind: String, Codable, Sendable, Equatable, CaseIterable {
+    case conflictReview
+    case deferred
+}
+
+/// Duplicate/conflict relation captured when enqueuing a review item.
+public enum MemoryReviewMatchRelation: String, Codable, Sendable, Equatable, CaseIterable {
+    case nearDuplicateUncertainty
+    case potentialConflict
+    case potentialSupersession
+}
+
+/// Resolution lifecycle state for a queued memory review candidate.
+public enum MemoryReviewResolution: String, Codable, Sendable, Equatable, CaseIterable {
+    case pending
+    case approvedAsNew
+    case supersededMatched
+    case dismissed
+}
+
+/// Validated queued memory review candidate persisted separately from active memories.
+public struct MemoryReviewItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let proposedCategory: MemoryCategory
+    public let proposedContent: String
+    public let normalizedContent: String
+    public let matchRelation: MemoryReviewMatchRelation
+    public let matchedRecordID: UUID?
+    public let similarity: Double
+    public let qualityScore: Double
+    public let classificationConfidence: Double
+    public let tags: [String]
+    public let reasonCodeRawValues: [String]
+    public let decisionKind: MemoryReviewDecisionKind
+    public let resolution: MemoryReviewResolution
+    public let createdAt: Date
+    public let resolvedAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        proposedCategory: MemoryCategory,
+        proposedContent: String,
+        matchRelation: MemoryReviewMatchRelation,
+        matchedRecordID: UUID?,
+        similarity: Double,
+        qualityScore: Double,
+        classificationConfidence: Double,
+        tags: [String] = [],
+        reasonCodeRawValues: [String] = [],
+        decisionKind: MemoryReviewDecisionKind,
+        resolution: MemoryReviewResolution = .pending,
+        createdAt: Date = Date(),
+        resolvedAt: Date? = nil,
+        configuration: MemoryConfiguration = MemoryConfiguration()
+    ) throws {
+        let trimmed = proposedContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw MemoryError.validationFailed("Review item content cannot be empty.")
+        }
+        guard trimmed.count <= configuration.maxContentLength else {
+            throw MemoryError.validationFailed("Review item content exceeds maximum length of \(configuration.maxContentLength) characters.")
+        }
+
+        self.id = id
+        self.proposedCategory = proposedCategory
+        self.proposedContent = trimmed
+        self.normalizedContent = MemoryRecord.normalize(text: trimmed)
+        self.matchRelation = matchRelation
+        self.matchedRecordID = matchedRecordID
+        self.similarity = similarity.isFinite ? min(max(0.0, similarity), 1.0) : 0.0
+        self.qualityScore = qualityScore.isFinite ? min(max(0.0, qualityScore), 1.0) : 0.0
+        self.classificationConfidence = classificationConfidence.isFinite ? min(max(0.0, classificationConfidence), 1.0) : 0.0
+        self.tags = MemoryRecord.normalizeTags(tags, configuration: configuration)
+        self.reasonCodeRawValues = Array(Set(reasonCodeRawValues)).sorted()
+        self.decisionKind = decisionKind
+        self.resolution = resolution
+        self.createdAt = createdAt
+        self.resolvedAt = resolvedAt
+    }
+
+    public func withResolution(
+        _ resolution: MemoryReviewResolution,
+        resolvedAt: Date?,
+        matchedRecordID: UUID?? = nil,
+        configuration: MemoryConfiguration = MemoryConfiguration()
+    ) -> MemoryReviewItem {
+        (try? MemoryReviewItem(
+            id: id,
+            proposedCategory: proposedCategory,
+            proposedContent: proposedContent,
+            matchRelation: matchRelation,
+            matchedRecordID: matchedRecordID ?? self.matchedRecordID,
+            similarity: similarity,
+            qualityScore: qualityScore,
+            classificationConfidence: classificationConfidence,
+            tags: tags,
+            reasonCodeRawValues: reasonCodeRawValues,
+            decisionKind: decisionKind,
+            resolution: resolution,
+            createdAt: createdAt,
+            resolvedAt: resolvedAt,
+            configuration: configuration
+        )) ?? self
+    }
+
+    public func refreshed(
+        from incoming: MemoryReviewItem,
+        at timestamp: Date,
+        configuration: MemoryConfiguration = MemoryConfiguration()
+    ) -> MemoryReviewItem {
+        (try? MemoryReviewItem(
+            id: id,
+            proposedCategory: proposedCategory,
+            proposedContent: incoming.proposedContent,
+            matchRelation: incoming.matchRelation,
+            matchedRecordID: incoming.matchedRecordID,
+            similarity: incoming.similarity,
+            qualityScore: max(qualityScore, incoming.qualityScore),
+            classificationConfidence: max(classificationConfidence, incoming.classificationConfidence),
+            tags: Array(Set(tags).union(incoming.tags)).sorted(),
+            reasonCodeRawValues: Array(Set(reasonCodeRawValues).union(incoming.reasonCodeRawValues)).sorted(),
+            decisionKind: incoming.decisionKind,
+            resolution: .pending,
+            createdAt: max(createdAt, timestamp),
+            resolvedAt: nil,
+            configuration: configuration
+        )) ?? self
+    }
+}
+
+/// Outcome of attempting to enqueue an eligible candidate for human review.
+public enum MemoryReviewEnqueueOutcome: Sendable, Equatable {
+    case enqueued(MemoryReviewItem)
+    case refreshed(MemoryReviewItem)
+    case rejectedCapacityFull(limit: Int, pendingCount: Int)
+}
+
+/// Explicit user review decision applied atomically to a `.pending` `MemoryReviewItem`.
+public enum MemoryReviewAction: Sendable, Equatable {
+    case approveAsNew
+    case supersedeMatched(explicitUserConfirmed: Bool)
+    case dismiss
+}
+
+/// Atomic outcome of resolving a queued `MemoryReviewItem`.
+public enum MemoryReviewResolutionOutcome: Sendable, Equatable {
+    case approved(reviewItem: MemoryReviewItem, submissionOutcome: MemorySubmissionOutcome)
+    case superseded(
+        reviewItem: MemoryReviewItem,
+        replacement: MemoryRecord,
+        supersededTarget: MemoryRecord,
+        relationship: MemoryRelationship
+    )
+    case dismissed(reviewItem: MemoryReviewItem)
+}
+
+/// Surfaceable capacity and health metrics for ECHO's memory review queue.
+public struct MemoryReviewDiagnostics: Sendable, Equatable {
+    public let pendingCount: Int
+    public let maxPendingItems: Int
+    public let isAtCapacity: Bool
+    public let rejectedEnqueueCountSinceLaunch: Int
+
+    public init(
+        pendingCount: Int,
+        maxPendingItems: Int,
+        rejectedEnqueueCountSinceLaunch: Int
+    ) {
+        self.pendingCount = max(0, pendingCount)
+        self.maxPendingItems = max(1, maxPendingItems)
+        self.isAtCapacity = pendingCount >= maxPendingItems
+        self.rejectedEnqueueCountSinceLaunch = max(0, rejectedEnqueueCountSinceLaunch)
+    }
+}
+
