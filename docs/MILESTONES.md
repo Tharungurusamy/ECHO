@@ -159,84 +159,51 @@ Every milestone follows the mandatory 10-step workflow:
 - **Deliverables:** `Sources/EchoPresence/Memory/Intelligence/*.swift` (9 files), `AppDelegate.swift` programmatic `candidateEngine` wiring, `Tests/EchoPresenceTests/EchoMemoryCandidateEngineTests.swift`, updated `Tests/EchoAppTests/EchoAppTests.swift`, `ADR-021`.
 - **Verification Gate:** `75/75` Swift Testing cases (`14` suites) passing, zero warnings, zero network references, zero direct SQLite in `Intelligence/`, signed `dist/Echo.app` verified, live GUI WindowServer launch + idle telemetry (`5.6%` CPU, `69824 KB` RSS) & clean quit verified.
 
-### `A14` / `PHASE-B` — Next Approved Stage
-- **Status:** `READY`
-- **Objective:** Awaiting user specification/approval for next milestone.
+### `A14` — Phase A Closure, Adaptive Render Pacing & Memory Operational Hardening (Option A)
+- **Status:** `COMPLETED` (2026-11-28)
+- **Objective:** Close remaining `PHASE-A` user shell controls, `C5` adaptive idle frame-rate pacing, and `A12`/`A13` operational memory review & persistence diagnostics across four verified stages (`Stage 2A`–`Stage 2D`).
 - **Dependencies:** `A13`.
+- **Deliverables:**
+  - **Stage 2A:** `Sources/EchoPresence/Settings/{EchoSettings,SettingsStore}.swift`, `RenderPacingPolicy.swift`, updated `DesktopWindowConfiguration.swift`, `DesktopPanel.swift`, `DesktopWindowController.swift`, `RenderingConfiguration.swift`, `DesktopRenderer.swift`, `SettingsStoreTests.swift`, updated `DesktopWindowTests.swift` & `DesktopRendererTests.swift` (`82/82` tests).
+  - **Stage 2B:** Schema `v3` (`memory_review_queue`), re-entrant `performTransaction(_:)`, non-evicting capacity bounds, atomic review resolution, `MemoryStoreStatus`, and `MemoryCandidateEngine` enqueue hook across `Sources/EchoPresence/Memory/` & `EchoMemoryTests`/`EchoMemoryCandidateEngineTests` (`86/86` tests).
+  - **Stage 2C:** `Sources/EchoApp/UI/{StatusBarController,SettingsViewModel,SettingsView,SettingsWindowController}.swift`, integrated `AppDelegate.swift` (`SettingsStore`, `RenderPacingPolicy`, 6h maintenance timer, SQLite fallback diagnostics), and hermetic `EchoAppTests` (`89/89` tests).
+  - **Stage 2D:** Tap-completion state-order fix in `CharacterAnimationCoordinator.swift`, `Task`-based cancellable settling guard in `AppDelegate.swift`, `Stage 2D` responsive regression test (`90/90` tests), repeated `120s` + `30s` live `dist/Echo.app` CPU benchmarks, and `ADR-022` / docs closure.
+- **Verification Gate:** `./scripts/verify.sh` passed (`90/90` tests in `16` suites in `1.504s`, zero warnings, `codesign --verify --deep --strict dist/Echo.app`), live `dist/Echo.app` sustained `[T+5s..T+120s]` CPU reduced from `8.10%`/`7.89%` (`60 FPS` fixed) to `3.37%`/`4.11%` (`15 FPS` adaptive).
 
 ---
 
 ## PHASE-B — Character Visual System
 
 ### `B1` — `CharacterRenderer` Protocol & Rendering Backend Benchmark Spike
-- **Status:** `PLANNED`
-- **Objective:** Define the renderer abstraction (`CharacterRenderer`, `AnimationPose`) and benchmark `CALayer`/MetalKit vs transparent `SpriteKit` (`SKView`) on macOS 26.6 (`ADR-008`).
-- **Detailed Tasks:**
-  1. Define `CharacterRenderer` protocol and `AnimationPose` struct independent of any graphics framework.
-  2. Build a minimal internal benchmark comparing `CALayer` (CoreAnimation) vs transparent `SKView` for Retina alpha compositing, idle CPU/GPU power, and resize/scale crispness.
-  3. Record empirical decision in `ARCHITECTURAL_DECISIONS.md` (`ADR-008` status → Accepted).
-- **Files / Modules Affected:** `Sources/EchoPresence/Rendering/`, `docs/ARCHITECTURAL_DECISIONS.md`.
-- **Dependencies:** `A5`.
-- **Expected Result:** Clear, measured selection of the 2D rendering backend behind `CharacterRenderer`.
-- **Testing Approach:** Measure idle CPU%/energy impact via `powermetrics`/Activity Monitor over 60s for both candidates + visual alpha halo inspection on light/dark backgrounds.
-- **Acceptance Criteria:** Decision backed by recorded numbers; zero alpha fringing; clean protocol boundary.
-- **Completion Report:** Benchmark table + `ADR-008` update.
+- **Status:** `COMPLETED` (Absorbed into `A3`, `ADR-008`, 2026-11-25)
+- **Objective:** Define the renderer architecture and select `SpriteKit` (`SKView` + `SKScene`) on macOS 26.6 (`ADR-008`).
+- **Actual Deliverables:** `DesktopRenderer`, `SpriteKitRenderView`, `EchoRenderScene`, `RenderingConfiguration` in `Sources/EchoPresence/Rendering/` (`ADR-008` Accepted).
 
 ### `B2` — Layered 2D Character Rig & Asset Pipeline
-- **Status:** `PLANNED`
-- **Objective:** Implement ECHO's polished, Retina-crisp layered 2D character rig and asset loading pipeline.
-- **Detailed Tasks:**
-  1. Design/author clean layered 2D vector/Retina assets (`body`, `head`, `eyes/pupils`, `eyelids`, `limbs/accent`, `status_aura`) in `Resources/Assets/` with anchor/pivot metadata.
-  2. Implement `CharacterAssetLoader` supporting bundle resource lookup (`Bundle.module` / `.app` `Contents/Resources/`), Retina scaling, and graceful missing-asset error reporting.
-  3. Wire the rig into the chosen `CharacterRenderer` inside `DesktopHostView`, removing the `A3` debug rectangle.
-- **Files / Modules Affected:** `Resources/Assets/`, `Sources/EchoPresence/Rendering/`, `Tests/EchoPresenceTests/`.
-- **Dependencies:** `B1`.
-- **Expected Result:** ECHO appears as an intentional, crisp, non-generic desktop entity at `1x`/`2x` scales.
-- **Testing Approach:** Swift Testing for asset manifest parsing, pivot validation, and dynamic hit-mask sizing + visual check across scales (`0.75x`, `1.0x`, `1.5x`).
-- **Acceptance Criteria:** No blurry raster upscaling; hit-mask matches rendered silhouette; bundle loads assets both under `swift run` and bundled `Echo.app`.
-- **Completion Report:** Asset manifest schema, hit-mask accuracy check, visual inspection summary.
+- **Status:** `COMPLETED` (Absorbed into `A4`, `ADR-012`, 2026-11-25; external asset manifest deferred)
+- **Objective:** Implement ECHO's Retina-crisp modular layered 2D character rig.
+- **Actual Deliverables:** `Sources/EchoPresence/Character/` (`EchoCharacterNode`, `CharacterHeadNode`, `CharacterFaceNode`, `CharacterTorsoNode`, `CharacterLimbNode`, `CharacterShadowNode`, `CharacterAppearanceConfiguration`).
 
 ### `B3` — `AnimationController` State Machine, Blending & Interruption Semantics
-- **Status:** `PLANNED`
-- **Objective:** Build the framework-agnostic `AnimationController` driving smooth pose interpolation, idle throttling, and clean interruptions.
-- **Detailed Tasks:**
-  1. Define `AnimationStateID` (`idle`, `look`, `walk`, `run`, `sit`, `sleep`, `greet`, `listen`, `think`, `talk`, `react`) and `AnimationIntent`.
-  2. Implement time-stepped blending between outgoing and incoming `AnimationPose`s using easing curves.
-  3. Implement adaptive frame-rate pacing (60 Hz during active transitions/motion, low-power throttle during deep static rest).
-- **Files / Modules Affected:** `Sources/EchoPresence/Animation/`, `Tests/EchoPresenceTests/`.
-- **Dependencies:** `B2`.
-- **Expected Result:** Transitions between any two states blend smoothly without snapping/popping even mid-animation.
-- **Testing Approach:** Deterministic unit tests stepping `AnimationController.update(dt:)` and asserting pose continuity, interruption blending, and completion callbacks.
-- **Acceptance Criteria:** Zero NaN/out-of-bounds transforms on rapid state flips; interruption mid-transition interpolates from current live pose.
-- **Completion Report:** State transition matrix tested + timing/throttle metrics.
+- **Status:** `COMPLETED` (Absorbed into `A5` & `A14`, `ADR-013` / `ADR-022`)
+- **Objective:** Build the channel-arbitrated animation coordinator and adaptive idle frame-rate pacing.
+- **Actual Deliverables:** `CharacterAnimationCoordinator`, `AnimationTypes`, `RenderPacingPolicy` (`15 FPS` settled idle / `60 FPS` active transitions & motion).
 
 ### `B4` — Core Autonomous Animations (`idle`, `breathing`, `blink`, `look_around`)
-- **Status:** `PLANNED`
-- **Objective:** Implement lifelike baseline autonomous animations so ECHO feels subtly alive without being distracting.
-- **Detailed Tasks:**
-  1. Implement layered `idle` + subtle sinusoidal `breathing` cycle.
-  2. Implement randomized natural `blink` generator (single/occasional double blink with realistic intervals).
-  3. Implement bounded `look_around` head/eye saccades with smooth gaze return.
-- **Files / Modules Affected:** `Sources/EchoPresence/Animation/`, `Tests/EchoPresenceTests/`.
-- **Dependencies:** `B3`.
-- **Expected Result:** ECHO breathes, blinks naturally, and glances smoothly while stationary.
-- **Testing Approach:** Unit tests verifying blink cadence bounds, eye-offset clamping, and CPU usage during 5-minute idle observation.
-- **Acceptance Criteria:** Natural non-robotic cadence; eyes never clip outside head bounds; low idle CPU overhead.
-- **Completion Report:** Cadence stats + idle energy measurement.
+- **Status:** `COMPLETED` (Absorbed into `A5` & `A8`)
+- **Objective:** Implement natural baseline breathing, blinking, and head/body micro-movements.
+- **Actual Deliverables:** `CharacterAnimationActions` & `CharacterAnimationCoordinator` idle loops (`blink`, `breathe`, `headMicroMove`, `bodyMicroShift`).
 
-### `B5` — Expressive & Posture Animations (`sit`, `sleep`, `greet`, `listen`, `think`, `talk`)
-- **Status:** `PLANNED`
-- **Objective:** Implement the full Phase B expressive vocabulary required by future Behaviour, Cognitive, Voice, and Agent phases.
-- **Detailed Tasks:**
-  1. Implement `sit` and `sleep` (closed eyes, slowed breathing, dimmed/calm posture).
-  2. Implement `greet` / `react` one-shot expressions returning cleanly to base posture.
-  3. Implement `listen`, `think`, and parameterized `talk(intensity: Float)` (ready for future audio/stream envelopes) plus a menu-bar/debug animation preview trigger for testing.
-- **Files / Modules Affected:** `Sources/EchoPresence/Animation/`, `Sources/EchoApp/`, `Tests/EchoPresenceTests/`.
-- **Dependencies:** `B4`.
-- **Expected Result:** Every core animation intent renders cleanly and transitions smoothly into and out of `idle`.
-- **Testing Approach:** Swift Testing across all `AnimationStateID` pairs + visual review of every state in `Echo.app`.
-- **Acceptance Criteria:** All states reachable, visually distinct, interruptible, and documented.
-- **Completion Report:** Complete `PHASE-B` visual & energy sign-off.
+### `B5` — Expressive & Posture Animations (`sit`, `sleep`, `greet`, `listen`, `think`, `talk`) + Preview Controls
+- **Status:** `COMPLETED` (`B5.1`–`B5.4`, 2026-12-03, `ADR-023`)
+- **Objective:** Implement the full Phase B expressive vocabulary required by future Behaviour, Cognitive, Voice, and Agent phases, integrate it safely into `EchoBehaviorController` and `AppDelegate`, and expose preview controls.
+- **Stages Completed:**
+  1. **`B5.1` (Sustained Postures & Hardening, `95/95`):** `ActionKey.allKeys` teardown, `.postureSit` (`-19.0`, `[.body, .legs, .arms, .shadow]`), `.postureSleep` (`.postureSustained = 25`, all 6 channels), `exitPostureToIdle`, and `15 FPS` settled pacing.
+  2. **`B5.2A` (Reactive Vocabulary & Posture Restoration, `100/100`):** `.expressiveGreet` (`onGreetCompleted`), `.expressiveListen` (leaves `.face` free for natural blinking), `.expressiveThink` (visor-bounded eyes, outward arm clear of torso `zPosition`), and `suspendedPosture` preservation.
+  3. **`B5.2B` (Parameterized Talking `talk(intensity:)`, `105/105`):** Non-interruptible `.expressiveTalk` (`[.face, .head, .arms]`), `clampTalkIntensity` (`NaN`/bounds), `0.04` deadband + `0.055s` clock coalescing, persistent `TalkActivityBand` gestures, and seated `.postureSit` compatibility.
+  4. **`B5.3A` & `B5.3B` (Behavior & AppDelegate Integration, `109/109` → `112/112`):** Conservative autonomous sit & `.away`-sleep scheduling, deduplicated cooldown-gated wake/visibility return greeting, policy-gated `beginListening`/`beginThinking`/`startTalking`/`updateTalkingIntensity`/`stopTalking`/`endExpressiveSession` with timeout bounds and atomic `reconcileEventDispatch` rollback.
+  5. **`B5.4` (Preview Controls, Live Check & Closure, `114/114`):** `AnimationPreviewPreset`, policy-gated `EchoBehaviorController.triggerAnimationPreview`, `StatusBarController` `"Preview Animation"` submenu, `SettingsView` `"Behavior"` tab preview grid + live `Talk Intensity` slider, live `dist/Echo.app` launch/quit check, and full `docs/` sync (`ADR-023`).
+- **Verification Gate:** `./scripts/verify.sh` passed **`114/114` tests across `16` suites**, zero compiler warnings, `codesign --verify --deep --strict dist/Echo.app` (`CODESIGN_OK`).
 
 ---
 

@@ -1,18 +1,30 @@
 # ECHO — Active Tasks
 
-> **Active Macro Phase:** **Phase 1** — Desktop Body & Visual Foundation  
-> **Last Completed Milestone:** `A13` (`COMPLETED` — 2026-11-26)  
-> **Next Milestone:** `A14` / Phase B (`READY` — Awaiting User Approval)  
+> **Active Macro Phase:** **Phase 1** — Desktop Body, Product Controls, Memory Governance & Expressive Visuals  
+> **Last Completed Milestone:** `B5` (`B5.1`–`B5.4`, `COMPLETED` — 2026-12-03)  
+> **Next Milestone:** `PHASE-F` (`echo_core`) / `PHASE-D` Target Separation (`READY` — Awaiting User Approval)  
 > **Status Legend:** `[ ]` Pending | `[/]` In Progress | `[x]` Verified Complete | `[!]` Blocked
 
 ---
 
-## Milestone `A13` Task Checklist (`COMPLETED`)
+## Milestone `B5` (`B5.1`–`B5.4`) Task Checklist (`COMPLETED`)
 
-- [x] **A13.1 — Types, Normalization & Segmentation:** Created `MemoryIntelligenceTypes`, `MemoryTextNormalizer`, and `MemoryStatementSegmenter` enforcing input length/control-character bounds, Unicode NFC & contraction comparison normalization, and quote/abbreviation/decimal-safe segmentation.
-- [x] **A13.2 — Signal Extraction, Classification & Scoring:** Created declarative `MemorySignalAnalyzer`, conservative `MemoryCategoryClassifier`, and bounded explainable `MemoryCandidateScorer` with typed `MemoryReasonCode`s and zero raw sensitive text logging.
-- [x] **A13.3 — Eligibility, Deduplication & Engine Integration:** Created `MemoryCandidateEligibilityPolicy` (rejecting & redacting sensitive health/political/religious/identity/credential content, temporary context, uncertainty), `MemoryDuplicateAnalyzer` (exact/normalized/near-duplicate/contradiction/supersession while protecting `.explicitUser`), and `MemoryCandidateEngine` respecting `setAutomaticCandidateProcessingEnabled(_:)`, `dryRun`, and A12 `MemoryCoordinator` submission; wired programmatically into `AppDelegate`.
-- [x] **A13.4 — Verification:** Added `EchoMemoryCandidateEngineTests` (`8` test suites covering A–I requirements) + updated `EchoAppTests` (`75/75` tests across `14` suites passed in `0.673s`), verified zero compiler warnings, zero network refs, zero direct SQLite in `Intelligence/`, signed `dist/Echo.app`, and live GUI launch (`PID 10931`, `5.6%` idle CPU, `69824 KB` RSS, WindowServer `id=1531`, clean quit).
+- [x] **`B5.1` — Sustained Postures & Cleanup Hardening:** Added `ActionKey.allKeys` full rig teardown, `.postureSit` (`-19.0`, `15 FPS` settled), `.postureSleep` (`.postureSustained = 25`), `exitPostureToIdle`, and preemption/stress tests (`95/95` tests).
+- [x] **`B5.2A` — Reactive Vocabulary & Posture Restoration:** Added `.expressiveGreet` (`onGreetCompleted`), `.expressiveListen` (face free for natural blinking), `.expressiveThink`, and `suspendedPosture` restoration (`100/100` tests).
+- [x] **`B5.2B` — Parameterized Talking (`talk(intensity:)`):** Added `.expressiveTalk` (non-interruptible `[.face, .head, .arms]`), `clampTalkIntensity` (`NaN`/bounds), `0.04` deadband + `0.055s` clock coalescing, persistent gesture bands, seated compatibility, and 500-update stress coverage (`105/105` tests).
+- [x] **`B5.3A` — Behavior Posture Lifecycle & Greeting Integration:** Integrated conservative sit / `.away`-sleep scheduling, cooldown-gated wake/visibility return greet, `reconcileEventDispatch`, and `AppDelegate` routing (`109/109` tests).
+- [x] **`B5.3B` — Policy-Gated Expressive Sessions:** Added `beginListening`, `beginThinking`, `startTalking`, `updateTalkingIntensity`, `stopTalking`, `endExpressiveSession`, timeout bounds, and atomic rollback (`112/112` tests).
+- [x] **`B5.4` — Preview Controls, Live Inspection & Doc Closure:** Added `AnimationPreviewPreset`, `EchoBehaviorController.triggerAnimationPreview`, tray `Preview Animation` submenu (`StatusBarController`), Settings `Behavior` tab preview buttons + live `Talk Intensity` slider (`SettingsViewModel`/`SettingsView`), live launch/quit check, `114/114` passing tests across `16` suites, `CODESIGN_OK`, and synced `docs/` (`ADR-023`).
+
+---
+
+## Milestone `A14` Task Checklist (`COMPLETED`)
+
+- [x] **A14 Stage 1 — Pre-Implementation Audit & Refined Design:** Audited `A1`–`A13` vs roadmap, locked Option A design, non-evicting review capacity, transactional resolution integrity, and launch/UI invariants.
+- [x] **A14 Stage 2A — Core Settings, Window Scaling/Opacity & Render Pacing:** Implemented `EchoSettings`, `SettingsStore`, `DesktopWindowController` (`setOpacity`, `setCharacterScale`, `restoreWindowOrigin`), `RenderingConfiguration` idle bounds, and `RenderPacingPolicy` (`82/82` tests).
+- [x] **A14 Stage 2B — Memory Operational Hardening:** Implemented `performTransaction`, Schema `v2 -> v3` `memory_review_queue` (`ON DELETE SET NULL`), non-evicting capacity bounds, atomic `.approveAsNew`/`.supersedeMatched`/`.dismiss`, and `MemoryCandidateEngine` enqueue hook (`86/86` tests).
+- [x] **A14 Stage 2C — Application Shell, Tray & Lazy Settings UI:** Wired `AppDelegate` settings/origin/pacing sync, `StatusBarController` (`StatusItemProviding`), lazy 3-tab `SettingsWindowController` + `SettingsView`, degraded SQLite surfacing, periodic 6h maintenance, and A12 export/import/clear reuse (`89/89` tests).
+- [x] **A14 Stage 2D — Benchmarking, Live Checks & Closure:** Fixed `CharacterAnimationCoordinator` tap-completion order before `onTapReactionCompleted` and upgraded `AppDelegate` settling guard to cancellable `@MainActor Task`; verified `90/90` tests across `16` suites, zero warnings, valid `codesign`, live `120s` + `30s` adaptive (`15 FPS`) vs fixed (`60 FPS`) benchmarks (`8.00% -> 3.74%` mean sustained CPU), and updated `docs/`.
 
 ---
 
@@ -31,9 +43,11 @@
 - [x] **`A11`** — Personality, Emotional Simulation & Behavioral Depth (`61/61` tests)
 - [x] **`A12`** — Persistent Memory & Experience System (`67/67` tests)
 - [x] **`A13`** — Intelligent Memory Candidate Engine (`75/75` tests)
+- [x] **`A14`** — Phase A Closure, Adaptive Pacing & Memory Governance (`90/90` tests)
+- [x] **`B5` (`B5.1`–`B5.4`)** — Expressive Character States, Behavior Integration & Preview Controls (`114/114` tests)
 
 ---
 
 ## Upcoming Milestones (Not Yet Active)
 
-- **`A14` / Phase B:** Awaiting user specification/approval.
+- **`PHASE-F` (`echo_core` AI Backend Foundation) / `PHASE-D` (`EchoBehaviour` separation):** Awaiting user specification/approval.

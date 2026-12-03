@@ -105,7 +105,16 @@ public enum RenderPacingPolicy {
 
     private static func animationRequiresResponsiveFPS(_ state: AnimationLifecycleState) -> Bool {
         switch state {
-        case .animating, .transitioning:
+        case .animating(let identifier):
+            switch identifier {
+            case .postureSit, .postureSleep, .expressiveListen, .expressiveThink:
+                return false
+            case .expressiveGreet, .expressiveTalk:
+                return true
+            default:
+                return true
+            }
+        case .transitioning:
             return true
         case .idle, .paused, .stopped:
             return false

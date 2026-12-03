@@ -668,4 +668,290 @@ struct EchoAppStage2CTests {
         #expect(vm.operationBanner?.isError == true)
         #expect(vm.operationBanner?.message.contains("stale") == true)
     }
+
+    @Test("Stage 2D regression: debounced demotion settling guard, drag/tap/adaptive toggles, and timer cleanup")
+    func debouncedRenderPacingAndResponsiveTransitions() async throws {
+        let suiteName = "com.echo.stage2d.pacing.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let settingsStore = SettingsStore(userDefaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-stage2d-pacing-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        }
+
+        let screen = ScreenDescriptor(
+            id: "stage2d-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(windowController: windowController, movementController: movementController)
+        let behaviorController = EchoBehaviorController(
+            windowController: windowController,
+            movementController: movementController,
+            interactionController: interactionController,
+            screenProvider: { [screen] }
+        )
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: false),
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(isActivityMonitoringEnabled: true),
+            inactivityProvider: { 5.0 },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let delegate = AppDelegate(
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            behaviorController: behaviorController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            settingsStore: settingsStore,
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0.08,
+            memoryStorageURL: tempDir.appendingPathComponent("mem.sqlite3")
+        )
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderer.currentPreferredFramesPerSecond == 15)
+
+        // Hover promotes immediately; exit arms settling guard without immediate drop; quick re-hover cancels guard cleanly.
+        interactionController.handle(.hoverEntered)
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderer.currentPreferredFramesPerSecond == 60)
+
+        interactionController.handle(.hoverExited)
+        #expect(delegate.hasScheduledRenderDemotionTimer == true)
+        #expect(renderer.currentPacingMode == .responsive)
+
+        interactionController.handle(.hoverEntered)
+        #expect(delegate.hasScheduledRenderDemotionTimer == false)
+        #expect(renderer.currentPacingMode == .responsive)
+
+        // Allow settling guard to fire -> demotes cleanly to 15 FPS.
+        interactionController.handle(.hoverExited)
+        #expect(delegate.hasScheduledRenderDemotionTimer == true)
+        let settleDeadline = Date().addingTimeInterval(1.5)
+        while delegate.hasScheduledRenderDemotionTimer && Date() < settleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(delegate.hasScheduledRenderDemotionTimer == false)
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderer.currentPreferredFramesPerSecond == 15)
+
+        // Dragging promotes to 60 FPS and persists saved origin on end; settling returns to 15 FPS.
+        interactionController.handle(.mouseDown(globalPoint: CGPoint(x: 400, y: 200)))
+        interactionController.handle(.dragMoved(globalPoint: CGPoint(x: 450, y: 240), delta: CGSize(width: 50, height: 40)))
+        #expect(renderer.currentPacingMode == .responsive)
+        interactionController.handle(.mouseUp(globalPoint: CGPoint(x: 450, y: 240), wasDragged: true))
+        #expect(settingsStore.settings.savedWindowOrigin != nil)
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+
+        // Tap promotes to 60 FPS and demotes cleanly once tap animation returns to .idle and notifies completion.
+        interactionController.handle(.mouseDown(globalPoint: CGPoint(x: 450, y: 240)))
+        interactionController.handle(.mouseUp(globalPoint: CGPoint(x: 450, y: 240), wasDragged: false))
+        #expect(renderer.currentPacingMode == .responsive)
+        renderer.scene?.animationCoordinator.stop(immediate: true)
+        renderer.scene?.animationCoordinator.startIdle()
+        renderer.scene?.animationCoordinator.onTapReactionCompleted?()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderer.currentPreferredFramesPerSecond == 15)
+
+        // Adaptive disabled holds 60 FPS; re-enabling restores 15 FPS idle; sleep pauses rendering.
+        settingsStore.update { $0.adaptiveIdleFPS = false }
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderer.currentPreferredFramesPerSecond == 60)
+        settingsStore.update { $0.adaptiveIdleFPS = true }
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+
+        _ = activityMonitor.updateSystemLifecycleState(isSleeping: true)
+        #expect(renderer.currentPacingMode == .paused)
+        #expect(renderer.isPaused == true)
+        _ = activityMonitor.updateSystemLifecycleState(isSleeping: false)
+        #expect(renderer.isPaused == false)
+
+        // Pending demotion timer cancels cleanly on termination.
+        interactionController.handle(.hoverEntered)
+        interactionController.handle(.hoverExited)
+        #expect(delegate.hasScheduledRenderDemotionTimer == true)
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+        #expect(delegate.hasScheduledRenderDemotionTimer == false)
+    }
+
+    @Test("Stage B5.3A integration: AppDelegate forwards behavior posture & greeting directives and reconciles coordinator acceptance/completion")
+    func appDelegateBehaviorPostureGreetingAndPacingIntegration() async throws {
+        let harness = try makeHarness()
+        defer {
+            try? FileManager.default.removeItem(at: harness.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: harness.suiteName)
+        }
+        let delegate = harness.delegate
+        let behavior = delegate.behaviorController
+        let renderer = delegate.renderer
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+        let coordinator = try #require(renderer.scene?.animationCoordinator)
+
+        // 1. Behavior posture request routes cleanly into coordinator and updates render pacing.
+        #expect(behavior.requestPosture(.sitting) == true)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(coordinator.posture == .sitting)
+        #expect(coordinator.state == .transitioning(to: .postureSit))
+        #expect(renderer.currentPacingMode == .responsive)
+
+        // 2. Explicit greeting routes through AppDelegate, runs expressiveGreet, and completion callback reconciles behavior + pacing.
+        #expect(behavior.requestGreeting(reason: .explicitRequest) == true)
+        #expect(behavior.isGreetingActive == true)
+        #expect(coordinator.state == .animating(.expressiveGreet))
+        #expect(renderer.currentPacingMode == .responsive)
+
+        coordinator.stop(immediate: true)
+        coordinator.startIdle()
+        coordinator.onGreetCompleted?()
+        #expect(behavior.isGreetingActive == false)
+        let settleDeadline = Date().addingTimeInterval(1.5)
+        while delegate.hasScheduledRenderDemotionTimer && Date() < settleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+
+        // 3. Coordinator rejection while non-interruptible talk is active reconciles behavior intent back cleanly.
+        #expect(coordinator.startTalking(intensity: 0.6) == true)
+        behavior.handleGreetCompleted()
+        #expect(behavior.requestGreeting(reason: .explicitRequest) == false)
+        #expect(behavior.isGreetingActive == false)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+    }
+
+    @Test("Stage B5.3B integration: AppDelegate routes listening, thinking, talking sessions and restores low-power pacing on session end")
+    func appDelegateBehaviorExpressiveSessionsAndPacingIntegration() async throws {
+        let harness = try makeHarness()
+        defer {
+            try? FileManager.default.removeItem(at: harness.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: harness.suiteName)
+        }
+        let delegate = harness.delegate
+        let behavior = delegate.behaviorController
+        let renderer = delegate.renderer
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+        let coordinator = try #require(renderer.scene?.animationCoordinator)
+
+        #expect(behavior.beginListening() == true)
+        #expect(behavior.activeExpressionSession == .listening)
+        #expect(coordinator.state == .transitioning(to: .expressiveListen))
+        #expect(renderer.currentPacingMode == .responsive)
+
+        #expect(behavior.beginThinking() == true)
+        #expect(behavior.activeExpressionSession == .thinking)
+        #expect(coordinator.state == .transitioning(to: .expressiveThink))
+        #expect(renderer.currentPacingMode == .responsive)
+
+        #expect(behavior.startTalking(intensity: 0.85) == true)
+        #expect(behavior.activeExpressionSession == .talking)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+        #expect(renderer.currentPacingMode == .responsive)
+
+        #expect(behavior.updateTalkingIntensity(0.25) == true)
+        #expect(coordinator.currentTalkIntensity == 0.25)
+        #expect(renderer.currentPacingMode == .responsive)
+
+        #expect(behavior.stopTalking(immediate: true) == true)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(coordinator.state == .idle)
+
+        let settleDeadline = Date().addingTimeInterval(1.5)
+        while delegate.hasScheduledRenderDemotionTimer && Date() < settleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+    }
+
+    @Test("Stage B5.4 integration: StatusBarController Preview Animation submenu and Settings Behavior tab drive all expressive states and obey hidden/paused gates")
+    func statusBarAndSettingsAnimationPreviewIntegration() async throws {
+        let h = try makeHarness()
+        defer {
+            h.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+            try? FileManager.default.removeItem(at: h.tempDir)
+            UserDefaults.standard.removePersistentDomain(forName: h.suiteName)
+        }
+        let delegate = h.delegate
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: NSApplication.shared))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+
+        let tray = try #require(delegate.statusBarController)
+        let coordinator = try #require(delegate.renderer.scene?.animationCoordinator)
+        let previewRoot = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.previewAnimationSubmenu.rawValue))
+        let previewMenu = try #require(previewRoot.submenu)
+        #expect(previewMenu.items.count == AnimationPreviewPreset.allCases.count)
+
+        func performTrayPreview(_ preset: AnimationPreviewPreset) throws {
+            let item = try #require(previewMenu.items.first { ($0.representedObject as? String) == preset.rawValue })
+            #expect(item.isEnabled == true)
+            previewMenu.performActionForItem(at: previewMenu.index(of: item))
+        }
+
+        // 1. Trigger Sit, Sleep, Greet, Listen, Think, and Talk from the tray Preview submenu.
+        try performTrayPreview(.sit)
+        #expect(coordinator.posture == .sitting)
+        #expect(delegate.currentAnimationPreviewState().posture == .sitting)
+
+        try performTrayPreview(.greet)
+        #expect(delegate.behaviorController.isGreetingActive == true)
+        #expect(coordinator.state == .animating(.expressiveGreet))
+
+        try performTrayPreview(.talkCalm)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+        #expect(coordinator.currentTalkIntensity == 0.35)
+
+        // 2. Open Settings -> Behavior tab and exercise live talk intensity + preset transitions.
+        delegate.openSettings(tab: .behavior)
+        let vm = try #require(delegate.settingsWindowController.activeViewModel)
+        #expect(vm.selectedTab == .behavior)
+        #expect(vm.previewState.session == .talking)
+        #expect(vm.previewState.displayTitle == "Talking")
+
+        #expect(vm.updatePreviewTalkIntensity(0.75) == true)
+        #expect(coordinator.currentTalkIntensity == 0.75)
+
+        #expect(vm.triggerAnimationPreview(.think) == true)
+        #expect(vm.previewState.session == .thinking)
+        #expect(coordinator.state == .transitioning(to: .expressiveThink))
+
+        #expect(vm.triggerAnimationPreview(.idle) == true)
+        #expect(vm.previewState.displayTitle == "Idle (Neutral)")
+        #expect(delegate.behaviorController.activeExpressionSession == .none)
+        #expect(delegate.behaviorController.activePostureIntent == .neutral)
+
+        // 3. Hiding ECHO disables tray preview items and blocks Settings preview triggers cleanly.
+        delegate.toggleDesktopVisibility()
+        tray.refresh()
+        #expect(delegate.windowController.isVisible == false)
+        for item in previewMenu.items {
+            #expect(item.isEnabled == false)
+        }
+        #expect(vm.previewState.isPreviewAvailable == false)
+        #expect(vm.triggerAnimationPreview(.listen) == false)
+        #expect(vm.updatePreviewTalkIntensity(0.9) == false)
+    }
 }

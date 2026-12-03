@@ -47,10 +47,10 @@ flowchart LR
 
 | Order | Phase ID | Phase Name | Dependencies | Milestones | Status |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `PHASE-A` | Desktop Foundation | None | `A1`–`A13` | `COMPLETED` (`A1`–`A13` verified; Macro Phase 1 desktop foundation, memory, & candidate engine complete) |
-| 2 | `PHASE-B` | Character Visual System | `PHASE-A` | `B1`–`B5` | `PLANNED` |
-| 3 | `PHASE-C` | Movement System | `PHASE-B` | `C1`–`C5` | `PLANNED` |
-| 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `PLANNED` |
+| 1 | `PHASE-A` | Desktop Foundation | None | `A1`–`A14` | `COMPLETED` (`A1`–`A14` verified; Macro Phase 1 desktop shell, tray/settings, adaptive `15 FPS` idle pacing, & memory governance closed) |
+| 2 | `PHASE-B` | Character Visual System | `PHASE-A` | `B1`–`B5` | `COMPLETED` (`B1`–`B4` absorbed by `A3`–`A5`/`A8`/`A14`; `B5.1`–`B5.4` verified, `114/114` tests) |
+| 3 | `PHASE-C` | Movement System | `PHASE-B` | `C1`–`C5` | `COMPLETED` (`C1`–`C5` absorbed by `A6`–`A7` & `A14` adaptive idle pacing) |
+| 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `IN PROGRESS` (Foundation in `A8`–`A11` + `B5.3A–B`; `EchoBehaviour` module split & full utility/telemetry stack pending) |
 | 5 | `PHASE-F` | AI Backend Foundation | `PHASE-D` | `F1`–`F4` | `PLANNED` |
 | 6 | `PHASE-E` | Custom Neural Behaviour Model | `PHASE-D`, `PHASE-F` | `E1`–`E4` | `PLANNED` |
 | 7 | `PHASE-G` | Cognitive Engine & LLM | `PHASE-F`, `PHASE-D` | `G1`–`G4` | `PLANNED` |

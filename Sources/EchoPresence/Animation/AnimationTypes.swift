@@ -17,7 +17,27 @@ public struct AnimationIdentifier: Hashable, Sendable, RawRepresentable {
     public static let interactionPickedUp = AnimationIdentifier(rawValue: "interaction.picked_up")
     public static let interactionTapReact = AnimationIdentifier(rawValue: "interaction.tap_react")
     public static let behaviorAmbientCue = AnimationIdentifier(rawValue: "behavior.ambient_cue")
+    public static let postureSit = AnimationIdentifier(rawValue: "posture.sit")
+    public static let postureSleep = AnimationIdentifier(rawValue: "posture.sleep")
+    public static let expressiveGreet = AnimationIdentifier(rawValue: "expressive.greet")
+    public static let expressiveListen = AnimationIdentifier(rawValue: "expressive.listen")
+    public static let expressiveThink = AnimationIdentifier(rawValue: "expressive.think")
+    public static let expressiveTalk = AnimationIdentifier(rawValue: "expressive.talk")
     public static let resetToNeutral = AnimationIdentifier(rawValue: "system.reset_to_neutral")
+}
+
+/// Coarse activity bands decoupling persistent talk gesture loops from high-rate envelope updates.
+public enum TalkActivityBand: String, Equatable, Hashable, Sendable {
+    case silent
+    case calm
+    case energetic
+}
+
+/// Sustained resting postures exposed cleanly without overloading locomotion or behavior layers.
+public enum ExpressivePostureState: String, Equatable, Hashable, Sendable {
+    case neutral
+    case sitting
+    case sleeping
 }
 
 /// Rig channels allowing independent concurrent animations without unnecessary conflicts.
@@ -40,6 +60,7 @@ public struct AnimationPriority: Comparable, Hashable, Sendable {
 
     public static let ambientIdle = AnimationPriority(rawValue: 10)
     public static let microBehaviour = AnimationPriority(rawValue: 20)
+    public static let postureSustained = AnimationPriority(rawValue: 25)
     public static let responsive = AnimationPriority(rawValue: 50)
     public static let high = AnimationPriority(rawValue: 80)
     public static let critical = AnimationPriority(rawValue: 100)

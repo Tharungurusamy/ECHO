@@ -268,4 +268,211 @@ struct DesktopRendererTests {
 
         renderer.shutdown()
     }
+
+    @Test("RenderPacingPolicy runs posture transitions at 60 FPS and settles sustained sit/sleep at 15 FPS")
+    @MainActor
+    func renderPacingSustainedPosturesAndTransitions() throws {
+        let config = RenderingConfiguration(
+            preferredFramesPerSecond: 60,
+            idlePreferredFramesPerSecond: 15,
+            adaptiveIdlePacingEnabled: true
+        )
+
+        // Entry/exit transitions require smooth 60 FPS responsive pacing.
+        let sitEntry = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .postureSit)),
+            configuration: config
+        )
+        #expect(sitEntry == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        let sleepEntry = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .postureSleep)),
+            configuration: config
+        )
+        #expect(sleepEntry == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        let wakeExit = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .resetToNeutral)),
+            configuration: config
+        )
+        #expect(wakeExit == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // Settled sit & sleep return cleanly to 15 FPS low-power idle cadence.
+        let settledSit = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.postureSit)),
+            configuration: config
+        )
+        #expect(settledSit == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        let settledSleep = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.postureSleep)),
+            configuration: config
+        )
+        #expect(settledSleep == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        // Hover or direct interaction during settled postures preempts immediately to 60 FPS.
+        let hoverWhileSitting = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isHovering: true, animationState: .animating(.postureSit)),
+            configuration: config
+        )
+        #expect(hoverWhileSitting == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // System sleep or hidden window pauses cleanly regardless of posture.
+        let hiddenWhileSleeping = RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isWindowVisible: false, animationState: .animating(.postureSleep)),
+            configuration: config
+        )
+        #expect(hiddenWhileSleeping == RenderPacingDecision(mode: .paused, isPaused: true, targetFramesPerSecond: 60))
+
+        // Verify live DesktopRenderer cadence stepping across posture lifecycle.
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer(configuration: config)
+        renderer.attach(to: hostView)
+        let renderView = try #require(renderer.renderView)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .transitioning(to: .postureSit)))
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.postureSit)))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(isUserInteracting: true, animationState: .animating(.postureSit)))
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.postureSleep)))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        renderer.shutdown()
+    }
+
+    @Test("RenderPacingPolicy paces greet and listen/think transitions at 60 FPS and settles listen/think at 15 FPS")
+    @MainActor
+    func renderPacingReactiveExpressionsGreetListenAndThink() throws {
+        let config = RenderingConfiguration(
+            preferredFramesPerSecond: 60,
+            idlePreferredFramesPerSecond: 15,
+            adaptiveIdlePacingEnabled: true
+        )
+
+        // Greet runs at 60 FPS responsive pacing.
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.expressiveGreet)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // Listen & Think entry transitions run at 60 FPS.
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .expressiveListen)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .expressiveThink)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // Settled Listen & Think step down cleanly to 15 FPS lowPowerIdle.
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.expressiveListen)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.expressiveThink)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        // Direct hover/interaction during settled listen/think escalates instantaneously to 60 FPS.
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(isHovering: true, animationState: .animating(.expressiveThink)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        // Live DesktopRenderer integration verifies 15 -> 60 -> 15 -> paused transitions.
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer(configuration: config)
+        renderer.attach(to: hostView)
+        let renderView = try #require(renderer.renderView)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .transitioning(to: .expressiveListen)))
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.expressiveListen)))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.expressiveGreet)))
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.expressiveThink)))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(isWindowVisible: false, animationState: .animating(.expressiveThink)))
+        #expect(renderer.currentPacingMode == .paused)
+        #expect(renderer.isPaused == true)
+
+        renderer.shutdown()
+    }
+
+    @Test("RenderPacingPolicy keeps active talking responsive at 60 FPS without regressing settled idle or posture cadence")
+    @MainActor
+    func renderPacingTalkingAndPostureRegression() throws {
+        let config = RenderingConfiguration(
+            preferredFramesPerSecond: 60,
+            idlePreferredFramesPerSecond: 15,
+            adaptiveIdlePacingEnabled: true
+        )
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .expressiveTalk)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.expressiveTalk)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .transitioning(to: .resetToNeutral)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .responsive, isPaused: false, targetFramesPerSecond: 60))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.expressiveListen)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        #expect(RenderPacingPolicy.resolve(
+            inputs: RenderPacingInputs(animationState: .animating(.postureSit)),
+            configuration: config
+        ) == RenderPacingDecision(mode: .lowPowerIdle, isPaused: false, targetFramesPerSecond: 15))
+
+        let hostView = DesktopContentView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        let renderer = DesktopRenderer(configuration: config)
+        renderer.attach(to: hostView)
+        let renderView = try #require(renderer.renderView)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.expressiveListen)))
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.expressiveTalk)))
+        #expect(renderer.currentPacingMode == .responsive)
+        #expect(renderView.preferredFramesPerSecond == 60)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(animationState: .animating(.postureSit)))
+        #expect(renderer.currentPacingMode == .lowPowerIdle)
+        #expect(renderView.preferredFramesPerSecond == 15)
+
+        _ = renderer.updatePacing(for: RenderPacingInputs(isSystemSleeping: true, animationState: .animating(.expressiveTalk)))
+        #expect(renderer.currentPacingMode == .paused)
+        #expect(renderer.isPaused == true)
+
+        renderer.shutdown()
+    }
 }

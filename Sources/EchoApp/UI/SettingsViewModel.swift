@@ -22,6 +22,52 @@ public struct MemoryOperationBanner: Equatable, Sendable {
     }
 }
 
+/// Snapshot of behavior posture/expression state surfaced to the Settings Behavior tab (`B5.4`).
+public struct AnimationPreviewStateSnapshot: Equatable, Sendable {
+    public let posture: BehaviorPostureDirective
+    public let session: BehaviorExpressionSessionState
+    public let isGreetingActive: Bool
+    public let isPreviewAvailable: Bool
+
+    public init(
+        posture: BehaviorPostureDirective = .neutral,
+        session: BehaviorExpressionSessionState = .none,
+        isGreetingActive: Bool = false,
+        isPreviewAvailable: Bool = true
+    ) {
+        self.posture = posture
+        self.session = session
+        self.isGreetingActive = isGreetingActive
+        self.isPreviewAvailable = isPreviewAvailable
+    }
+
+    public var displayTitle: String {
+        if !isPreviewAvailable {
+            return "Unavailable (Hidden or Paused)"
+        }
+        if isGreetingActive {
+            return "Greeting"
+        }
+        switch session {
+        case .listening:
+            return "Listening"
+        case .thinking:
+            return "Thinking"
+        case .talking:
+            return "Talking"
+        case .none:
+            switch posture {
+            case .neutral:
+                return "Idle (Neutral)"
+            case .sitting:
+                return "Sitting"
+            case .sleeping:
+                return "Sleeping"
+            }
+        }
+    }
+}
+
 /// ViewModel connecting SwiftUI Settings & Memory controls to `SettingsStore` and `MemoryCoordinator`
 /// without directly mutating SQLite or introducing shadow state.
 @MainActor
@@ -29,6 +75,7 @@ public struct MemoryOperationBanner: Equatable, Sendable {
 public final class SettingsViewModel {
     public var selectedTab: SettingsTab
     public var settings: EchoSettings
+    public var previewTalkIntensity: Double = 0.65
 
     public private(set) var storeStatus: MemoryStoreStatus
     public private(set) var activeMemoryCount: Int = 0
@@ -38,6 +85,7 @@ public final class SettingsViewModel {
     public private(set) var reviewDiagnostics: MemoryReviewDiagnostics
     public private(set) var lastMaintenanceReport: MemoryMaintenanceReport?
     public private(set) var lastMaintenanceAt: Date?
+    public private(set) var previewState: AnimationPreviewStateSnapshot
     public var operationBanner: MemoryOperationBanner?
 
     private let settingsStore: SettingsStore
@@ -46,6 +94,9 @@ public final class SettingsViewModel {
     private let onClearSavedOriginAction: () -> Void
     private let onRunMaintenanceAction: () throws -> MemoryMaintenanceReport
     private let onReviewStateMutated: () -> Void
+    private let previewStateProvider: () -> AnimationPreviewStateSnapshot
+    private let onTriggerPreviewAction: (AnimationPreviewPreset, CGFloat?) -> Bool
+    private let onUpdatePreviewTalkIntensityAction: (CGFloat) -> Bool
 
     public init(
         initialTab: SettingsTab = .presence,
@@ -54,7 +105,10 @@ public final class SettingsViewModel {
         onRepositionDefaultAction: @escaping () -> Void,
         onClearSavedOriginAction: @escaping () -> Void,
         onRunMaintenanceAction: @escaping () throws -> MemoryMaintenanceReport,
-        onReviewStateMutated: @escaping () -> Void
+        onReviewStateMutated: @escaping () -> Void,
+        previewStateProvider: @escaping () -> AnimationPreviewStateSnapshot = { AnimationPreviewStateSnapshot() },
+        onTriggerPreviewAction: @escaping (AnimationPreviewPreset, CGFloat?) -> Bool = { _, _ in false },
+        onUpdatePreviewTalkIntensityAction: @escaping (CGFloat) -> Bool = { _ in false }
     ) {
         self.selectedTab = initialTab
         self.settingsStore = settingsStore
@@ -72,12 +126,21 @@ public final class SettingsViewModel {
         self.onClearSavedOriginAction = onClearSavedOriginAction
         self.onRunMaintenanceAction = onRunMaintenanceAction
         self.onReviewStateMutated = onReviewStateMutated
+        self.previewStateProvider = previewStateProvider
+        self.onTriggerPreviewAction = onTriggerPreviewAction
+        self.onUpdatePreviewTalkIntensityAction = onUpdatePreviewTalkIntensityAction
+        self.previewState = previewStateProvider()
         refreshAllState()
     }
 
     public func refreshAllState() {
         settings = settingsStore.settings
         refreshMemoryState()
+        refreshExpressionPreviewState()
+    }
+
+    public func refreshExpressionPreviewState() {
+        previewState = previewStateProvider()
     }
 
     public func refreshMemoryState() {
@@ -127,6 +190,28 @@ public final class SettingsViewModel {
     public func resetSettingsToDefaults() {
         settingsStore.resetToDefaults()
         settings = settingsStore.settings
+    }
+
+    // MARK: - Expressive Animation Preview Controls (B5.4)
+
+    @discardableResult
+    public func triggerAnimationPreview(_ preset: AnimationPreviewPreset, useSliderIntensity: Bool = false) -> Bool {
+        let intensity: CGFloat? = useSliderIntensity ? CGFloat(previewTalkIntensity) : nil
+        let accepted = onTriggerPreviewAction(preset, intensity)
+        refreshExpressionPreviewState()
+        return accepted
+    }
+
+    @discardableResult
+    public func updatePreviewTalkIntensity(_ intensity: Double) -> Bool {
+        let clamped = min(max(intensity.isFinite ? intensity : 0.0, 0.0), 1.0)
+        previewTalkIntensity = clamped
+        guard previewState.session == .talking else {
+            return false
+        }
+        let accepted = onUpdatePreviewTalkIntensityAction(CGFloat(clamped))
+        refreshExpressionPreviewState()
+        return accepted
     }
 
     // MARK: - Memory Review & Maintenance Operations

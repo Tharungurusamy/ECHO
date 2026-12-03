@@ -182,6 +182,54 @@ public struct SettingsView: View {
                     set: { $0.allowsAutomaticMemoryProcessing = $1 }
                 ))
             }
+
+            Section("Animation Preview") {
+                HStack {
+                    Text("Active State")
+                    Spacer()
+                    Text(viewModel.previewState.displayTitle)
+                        .font(.caption.bold())
+                        .foregroundStyle(viewModel.previewState.isPreviewAvailable ? Color.accentColor : Color.secondary)
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
+                    ForEach(AnimationPreviewPreset.allCases) { preset in
+                        Button(preset.rawValue) {
+                            _ = viewModel.triggerAnimationPreview(preset)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .disabled(!viewModel.previewState.isPreviewAvailable)
+                    }
+                }
+                .controlSize(.small)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Talk Intensity")
+                        Spacer()
+                        Text(String(format: "%.2f", viewModel.previewTalkIntensity))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: Binding(
+                                get: { viewModel.previewTalkIntensity },
+                                set: { _ = viewModel.updatePreviewTalkIntensity($0) }
+                            ),
+                            in: 0.0...1.0,
+                            step: 0.05
+                        )
+                        .disabled(!viewModel.previewState.isPreviewAvailable)
+
+                        Button("Speak") {
+                            _ = viewModel.triggerAnimationPreview(.talkEnergetic, useSliderIntensity: true)
+                        }
+                        .controlSize(.small)
+                        .disabled(!viewModel.previewState.isPreviewAvailable)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
     }

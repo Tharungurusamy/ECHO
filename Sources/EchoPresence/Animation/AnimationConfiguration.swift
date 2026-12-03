@@ -35,8 +35,14 @@ public struct AnimationConfiguration: Sendable, Equatable {
     public let bodyShiftDuration: TimeInterval
     public let bodyShiftHoldDuration: TimeInterval
 
-    // Transitions
+    // Transitions & Reactive Expressions
     public let transitionToNeutralDuration: TimeInterval
+    public let greetDuration: TimeInterval
+    public let listenTransitionDuration: TimeInterval
+    public let thinkTransitionDuration: TimeInterval
+    public let talkIntensityDeadband: CGFloat
+    public let talkMinUpdateInterval: TimeInterval
+    public let talkTweenDuration: TimeInterval
 
     public init(
         isEnabled: Bool = true,
@@ -62,7 +68,13 @@ public struct AnimationConfiguration: Sendable, Equatable {
         bodyMaxShiftX: CGFloat = 2.0,
         bodyShiftDuration: TimeInterval = 1.1,
         bodyShiftHoldDuration: TimeInterval = 1.4,
-        transitionToNeutralDuration: TimeInterval = 0.35
+        transitionToNeutralDuration: TimeInterval = 0.35,
+        greetDuration: TimeInterval = 1.04,
+        listenTransitionDuration: TimeInterval = 0.26,
+        thinkTransitionDuration: TimeInterval = 0.30,
+        talkIntensityDeadband: CGFloat = 0.04,
+        talkMinUpdateInterval: TimeInterval = 0.055,
+        talkTweenDuration: TimeInterval = 0.065
     ) {
         self.isEnabled = isEnabled
         self.breathingCycleDuration = min(max(1.5, breathingCycleDuration), 10.0)
@@ -98,5 +110,11 @@ public struct AnimationConfiguration: Sendable, Equatable {
         self.bodyShiftHoldDuration = min(max(0.2, bodyShiftHoldDuration), 5.0)
 
         self.transitionToNeutralDuration = min(max(0.05, transitionToNeutralDuration), 2.0)
+        self.greetDuration = min(max(0.85, greetDuration), 1.35)
+        self.listenTransitionDuration = min(max(0.10, listenTransitionDuration), 0.80)
+        self.thinkTransitionDuration = min(max(0.10, thinkTransitionDuration), 0.80)
+        self.talkIntensityDeadband = min(max(0.005, talkIntensityDeadband.isFinite ? talkIntensityDeadband : 0.04), 0.25)
+        self.talkMinUpdateInterval = min(max(0.01, talkMinUpdateInterval.isFinite ? talkMinUpdateInterval : 0.055), 0.25)
+        self.talkTweenDuration = min(max(0.02, talkTweenDuration.isFinite ? talkTweenDuration : 0.065), 0.25)
     }
 }

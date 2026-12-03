@@ -21,7 +21,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public private(set) lazy var settingsWindowController: SettingsWindowController = makeSettingsWindowController()
 
     public var hasScheduledMaintenanceTimer: Bool { maintenanceTimer != nil }
-    public var hasScheduledRenderDemotionTimer: Bool { renderDemotionTimer != nil }
+    public var hasScheduledRenderDemotionTimer: Bool { renderDemotionTask != nil }
 
     private let menuBuilder: ApplicationMenuBuilder
     private let statusItemProviderFactory: @MainActor () -> any StatusItemProviding
@@ -31,7 +31,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let renderDemotionDelay: TimeInterval
 
     private var maintenanceTimer: Timer?
-    private var renderDemotionTimer: Timer?
+    private var renderDemotionTask: Task<Void, Never>?
     private var isApplyingSettings = false
     private var isRunningMaintenance = false
 
@@ -180,14 +180,41 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusBarController?.refresh()
             }
         }
-        behaviorController.onBehaviorEvent = { [weak self, weak renderer] event in
-            renderer?.scene?.animationCoordinator.handleBehaviorEvent(event)
+        behaviorController.onBehaviorEvent = { [weak self, weak renderer, weak behaviorController] event in
+            let accepted = renderer?.scene?.animationCoordinator.handleBehaviorEvent(event) ?? false
+            behaviorController?.reconcileEventDispatch(event, accepted: accepted)
             switch event {
             case .modeChanged:
                 self?.statusBarController?.refresh()
                 self?.synchronizeRenderPacing(immediate: false)
             case .wanderRequested, .ambientCueTriggered:
                 self?.synchronizeRenderPacing(immediate: true)
+            case .postureRequested(let directive):
+                if accepted {
+                    self?.synchronizeRenderPacing(immediate: directive != .neutral)
+                }
+                self?.statusBarController?.refresh()
+                self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
+            case .greetingRequested:
+                if accepted {
+                    self?.synchronizeRenderPacing(immediate: true)
+                }
+                self?.statusBarController?.refresh()
+                self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
+            case .listeningStarted, .thinkingStarted, .talkingStarted:
+                if accepted {
+                    self?.synchronizeRenderPacing(immediate: true)
+                }
+                self?.statusBarController?.refresh()
+                self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
+            case .talkingIntensityUpdated:
+                break
+            case .expressiveSessionEnded(let immediate):
+                if accepted {
+                    self?.synchronizeRenderPacing(immediate: immediate)
+                }
+                self?.statusBarController?.refresh()
+                self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
             }
         }
         behaviorController.onReactionIntensityChanged = { [weak renderer] intensity in
@@ -198,6 +225,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             renderer?.setVisible(windowVisible && !suspended)
             self?.synchronizeRenderPacing(immediate: true)
             self?.statusBarController?.refresh()
+            self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
         }
         contextMonitor.onContextEvent = { [weak behaviorController] event in
             behaviorController?.handleContextEvent(event)
@@ -209,6 +237,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             interactionController?.completeTapReaction()
             behaviorController?.handleTapReactionCompleted()
             self?.synchronizeRenderPacing(immediate: false)
+        }
+        renderer.scene?.animationCoordinator.onGreetCompleted = { [weak self, weak behaviorController] in
+            behaviorController?.handleGreetCompleted()
+            self?.synchronizeRenderPacing(immediate: false)
+            self?.statusBarController?.refresh()
+            self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
         }
         windowController.onVisibilityChanged = { [weak self, weak renderer, weak movementController, weak interactionController, weak behaviorController, weak contextMonitor] visible in
             interactionController?.handleVisibilityChanged(visible)
@@ -228,6 +262,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self?.synchronizeRenderPacing(immediate: true)
             self?.statusBarController?.refresh()
+            self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
         }
 
         settingsStore.onSettingsChanged = { [weak self] updated in
@@ -341,6 +376,34 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.open(tab: tab)
     }
 
+    @discardableResult
+    public func triggerAnimationPreview(_ preset: AnimationPreviewPreset, talkIntensity: CGFloat? = nil) -> Bool {
+        let accepted = behaviorController.triggerAnimationPreview(preset, talkIntensity: talkIntensity)
+        statusBarController?.refresh()
+        settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
+        return accepted
+    }
+
+    @discardableResult
+    public func updatePreviewTalkingIntensity(_ intensity: CGFloat) -> Bool {
+        let accepted = behaviorController.updateTalkingIntensity(intensity)
+        statusBarController?.refresh()
+        settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
+        return accepted
+    }
+
+    public func currentAnimationPreviewState() -> AnimationPreviewStateSnapshot {
+        let previewAllowed = windowController.isVisible
+            && behaviorController.mode != .paused
+            && behaviorController.activePresencePolicy.behaviorModeOverride != .paused
+        return AnimationPreviewStateSnapshot(
+            posture: behaviorController.activePostureIntent,
+            session: behaviorController.activeExpressionSession,
+            isGreetingActive: behaviorController.isGreetingActive,
+            isPreviewAvailable: previewAllowed
+        )
+    }
+
     // MARK: - Programmatic Controller APIs (Preserved for A1–A13 + Synchronized with SettingsStore)
 
     /// Programmatically enables or disables coarse desktop activity monitoring.
@@ -423,19 +486,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             invalidateRenderDemotionTimer()
             return
         }
-        guard renderDemotionTimer == nil else { return }
-        let timer = Timer.scheduledTimer(withTimeInterval: renderDemotionDelay, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.renderDemotionTimer = nil
-                let refreshed = RenderPacingPolicy.resolve(
-                    inputs: self.currentRenderPacingInputs(),
-                    configuration: self.renderer.configuration
-                )
-                self.renderer.applyPacing(refreshed)
-            }
+        guard renderDemotionTask == nil else { return }
+        let delay = renderDemotionDelay
+        renderDemotionTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.renderDemotionTask = nil
+            let refreshed = RenderPacingPolicy.resolve(
+                inputs: self.currentRenderPacingInputs(),
+                configuration: self.renderer.configuration
+            )
+            self.renderer.applyPacing(refreshed)
         }
-        renderDemotionTimer = timer
     }
 
     public func currentRenderPacingInputs() -> RenderPacingInputs {
@@ -478,7 +540,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             settings: settingsStore.settings,
             pendingReviewCount: pendingCount,
             isDegradedMemoryStore: degraded,
-            isReviewQueueAtCapacity: atCapacity
+            isReviewQueueAtCapacity: atCapacity,
+            activePosture: behaviorController.activePostureIntent,
+            activeExpressionSession: behaviorController.activeExpressionSession,
+            isGreetingActive: behaviorController.isGreetingActive
         )
     }
 
@@ -539,6 +604,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             onSelectWindowLevel: { [weak self] level in
                 self?.settingsStore.update { $0.windowLevel = level }
             },
+            onPreviewAnimation: { [weak self] preset in
+                _ = self?.triggerAnimationPreview(preset)
+            },
             onToggleActivityMonitoring: { [weak self] in
                 self?.settingsStore.update { $0.isActivityMonitoringEnabled.toggle() }
             },
@@ -575,6 +643,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     onReviewStateMutated: { [weak self] in
                         self?.statusBarController?.refresh()
+                    },
+                    previewStateProvider: { [weak self] in
+                        self?.currentAnimationPreviewState() ?? AnimationPreviewStateSnapshot(isPreviewAvailable: false)
+                    },
+                    onTriggerPreviewAction: { [weak self] preset, intensity in
+                        self?.triggerAnimationPreview(preset, talkIntensity: intensity) ?? false
+                    },
+                    onUpdatePreviewTalkIntensityAction: { [weak self] intensity in
+                        self?.updatePreviewTalkingIntensity(intensity) ?? false
                     }
                 )
             },
@@ -602,8 +679,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func invalidateRenderDemotionTimer() {
-        renderDemotionTimer?.invalidate()
-        renderDemotionTimer = nil
+        renderDemotionTask?.cancel()
+        renderDemotionTask = nil
     }
 
     private func persistCurrentWindowOriginIfVisible() {

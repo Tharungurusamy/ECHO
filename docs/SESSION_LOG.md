@@ -236,3 +236,31 @@ Concise chronological record of work performed, files changed, verification exec
 - **Files Changed:** Created `Sources/EchoPresence/Memory/Intelligence/*.swift` (9 files), `Tests/EchoPresenceTests/EchoMemoryCandidateEngineTests.swift`; modified `AppDelegate.swift`, `EchoAppTests.swift`, `docs/{ARCHITECTURAL_DECISIONS,ROADMAP,MILESTONES,CURRENT_PHASE,TASKS,TESTING,SESSION_LOG,CHANGELOG}.md`.
 - **Tests & Live Verification:** `./scripts/verify.sh` passed (`75/75` tests across `14` suites in `0.673s`, zero compiler warnings, `codesign --verify --deep --strict dist/Echo.app` succeeded). Audited `ZERO_NETWORK_REFERENCES` across `Sources/` and `ZERO_DIRECT_SQLITE_IN_INTELLIGENCE`. Live GUI launch (`open -g -n dist/Echo.app`) verified `PID 10931` (`6.7%` launch CPU / `71984 KB` RSS; `5.6%` idle CPU / `69824 KB` RSS at `t+9s`, WindowServer `id=1531`, `layer=3`, `onscreen=1`, `240x240` at `(1198, 684)`) and clean `osascript` quit.
 - **Next Steps:** Stop after `A13` and await user review before starting `A14` or Phase B.
+
+---
+
+## Session 18 — Milestone A14 (Stages 1, 2A–2D): Phase A Closure, Adaptive Pacing & Memory Governance
+- **Date:** 2026-11-28
+- **Work Performed:**
+  - **Stage 1 & Stage 2A:** Completed architecture audit & Option A plan; implemented `EchoSettings`, `SettingsStore`, `DesktopWindowController` (`setOpacity`, `setCharacterScale`, `restoreWindowOrigin`), `RenderingConfiguration` idle bounds, and `RenderPacingPolicy` (`82/82` tests).
+  - **Stage 2B:** Upgraded `SQLiteMemoryStore` to Schema `v3` (`memory_review_queue` with `ON DELETE SET NULL`), added re-entrant `performTransaction(_:)` + `InMemoryMemoryStore` snapshot rollback, capacity-safe pending review bounds, atomic `.approveAsNew`/confirmed-only `.supersedeMatched`/`.dismiss`, and `MemoryCandidateEngine` enqueue hook (`86/86` tests).
+  - **Stage 2C:** Integrated `SettingsStore`, `RenderPacingPolicy`, `MemoryStoreStatus`, and 6-hour maintenance scheduling into `AppDelegate`; created `StatusBarController`, lazy 3-tab `SettingsViewModel`/`SettingsView`/`SettingsWindowController`; added hermetic `EchoAppTests` (`89/89` tests).
+  - **Stage 2D:** Added debounced settling-guard & responsive pacing regression test; discovered and fixed `CharacterAnimationCoordinator` tap-completion ordering (`startIdle()` before `onTapReactionCompleted?()` so live tap reactions demote cleanly from `60 FPS` to `15 FPS`) and upgraded `AppDelegate` demotion guard from `Timer` to cancellable `@MainActor Task`; ran repeated `120s` + `30s` live `dist/Echo.app` benchmarks (`8.00% -> 3.74%` mean sustained CPU), privacy `grep` audit, live launch/quit check, and updated `docs/` (`ADR-022`).
+- **Verification & Benchmark Results:**
+  - `./scripts/verify.sh` passed (`90/90` tests across `16` suites, zero compiler warnings, `codesign --verify --deep --strict dist/Echo.app` valid).
+  - Live `120s` `dist/Echo.app` runs (Mac17,3 Apple M5, macOS `26.6`, Retina `2560x1664`, battery): Adaptive `15 FPS` sustained `[T+5s..T+120s]` CPU = `3.37%` (Run 1, `4.35s` CPU-s) and `4.11%` (Run 2, `4.93s` CPU-s) vs Fixed `60 FPS` baseline `8.10%` (`9.84s`) and `7.89%` (`9.55s`); RSS `~74–78 MB`.
+  - Live GUI launch (`PID 14658`, `Foreground`) and clean `osascript` quit verified; interactive WindowServer UI clicks blocked by headless Accessibility (`-1719`) and absent `XCUITest` (covered at AppKit/Swift Testing layer).
+- **Next Steps:** Stop after `A14` Stage 2D and await user review before `B5` or `PHASE-F`.
+
+---
+
+## Session 19 — Milestone `B5` (`B5.1`–`B5.4`): Expressive Character States, Behavior Integration & Preview Closure
+- **Date:** 2026-11-30 to 2026-12-03
+- **Work Performed:**
+  - **`B5.1`:** Added `ActionKey.allKeys` teardown, `.postureSit` (`-19.0`), `.postureSleep` (`.postureSustained = 25`), `exitPostureToIdle`, and `15 FPS` settled render pacing (`95/95` tests).
+  - **`B5.2A`:** Added `.expressiveGreet` (`onGreetCompleted`), `.expressiveListen` (`.face` free for natural blinking), `.expressiveThink` (visor/occlusion safe), and `suspendedPosture` restoration (`100/100` tests).
+  - **`B5.2B`:** Added non-interruptible `.expressiveTalk` (`startTalking`, `updateTalkingIntensity`, `stopTalking`), `clampTalkIntensity` (`NaN`/bounds), `0.04` deadband + `0.055s` clock coalescing, seated talking compatibility, and 500-update stress testing (`105/105` tests).
+  - **`B5.3A` & `B5.3B`:** Conducted read-only `B5.3` audit; wired unidirectional `BehaviorEvent` posture/greeting (`sitProbability = 0.30`, `postureDwellDuration = 18.0s`, `.away` sleep delay `30.0s`, `greetCooldown = 240.0s`) and policy-gated expressive sessions (`beginListening`, `beginThinking`, `startTalking`, `updateTalkingIntensity`, `stopTalking`, `endExpressiveSession`) with timeout ceilings, atomic `reconcileEventDispatch` rollback, and `AppDelegate` integration (`112/112` tests). Installed `.agents/rules/echo-workflow.md` and `docs/HANDOFF_IDE_ANALYSIS_AND_B5_3B.md`.
+  - **`B5.4`:** Added `AnimationPreviewPreset`, `EchoBehaviorController.triggerAnimationPreview`, `StatusBarController` `"Preview Animation"` submenu, and `SettingsView` `"Behavior"` tab preview grid + live `Talk Intensity` slider; ran live launch/quit (`PID 8775`, `0.0%` CPU at `t+3s`, `74432 KB` RSS, `CLEAN_QUIT_OK`), privacy/network audit, and synchronized all `docs/` (`ADR-023`).
+- **Tests & Verification:** `./scripts/verify.sh` passed **`114/114` tests across `16` suites**, `0` compiler warnings, `codesign --verify --deep --strict dist/Echo.app` returned **`CODESIGN_OK`**.
+- **Next Steps:** Stop after `B5.4` closure and await user approval before starting **`PHASE-F` (`echo_core`)** / `PHASE-D` target separation (or git commit checkpoints).

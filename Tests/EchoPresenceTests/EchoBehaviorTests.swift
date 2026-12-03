@@ -385,4 +385,495 @@ struct EchoBehaviorTests {
 
         coordinator.stop(immediate: true)
     }
+
+    @Test("Autonomous sitting enforces dwell, deduplication, wandering/neutral exit, and interaction cooldown")
+    func autonomousSittingDwellDeduplicationAndPreemption() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 20_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+        // Sequence: roll >= 0.70 selects sit (wanderProbability == 0 avoids wander override).
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 4.0,
+                maxIdleDuration: 4.0,
+                settlingDuration: 1.0,
+                postInteractionCooldown: 5.0,
+                wanderProbability: 0.0,
+                sitProbability: 0.30,
+                postureDwellDuration: 18.0
+            ),
+            personalityCoordinator: PersonalityCoordinator(
+                configuration: PersonalityConfiguration(isEnabled: false)
+            ),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 600, y: 350) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.85 }
+        )
+        behavior.onBehaviorEvent = { events.append($0) }
+        behavior.start()
+
+        // High roll (0.85 >= 0.70) enters sitting cleanly.
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(events.filter { $0 == .postureRequested(.sitting) }.count == 1)
+
+        // Calling step inside dwell duration (18s) deduplicates sit requests.
+        clock.now = clock.now.addingTimeInterval(6.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(events.filter { $0 == .postureRequested(.sitting) }.count == 1)
+        #expect(behavior.requestPosture(.sitting) == false)
+
+        // After dwell duration elapses cleanly, behavior exits sitting to neutral.
+        clock.now = clock.now.addingTimeInterval(15.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(events.contains(.postureRequested(.neutral)))
+
+        // Preemption by drag clears sit intent cleanly and enters observing.
+        #expect(behavior.requestPosture(.sitting) == true)
+        #expect(behavior.activePostureIntent == .sitting)
+        behavior.handleInteractionEvent(.dragStarted)
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(behavior.mode == .observing)
+        behavior.handleInteractionEvent(.dragEnded)
+        #expect(behavior.mode == .settling)
+        #expect(behavior.cooldownUntil != nil)
+
+        behavior.shutdown()
+    }
+
+    @Test("Autonomous visible sleep respects away dwell, distinguishes lock/OS-sleep, and wakes cleanly on active return")
+    func autonomousAwaySleepingPolicyDistinctionsAndWake() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 30_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 5.0,
+                maxIdleDuration: 5.0,
+                awaySleepDelay: 30.0,
+                allowsAutonomousSleeping: true,
+                greetCooldown: 240.0
+            ),
+            personalityCoordinator: PersonalityCoordinator(
+                configuration: PersonalityConfiguration(isEnabled: false)
+            ),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 500, y: 350) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.2 }
+        )
+        behavior.onBehaviorEvent = { events.append($0) }
+        behavior.start()
+
+        // Stepping into `.away` does not sleep immediately before `awaySleepDelay`.
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .away))
+        clock.now = clock.now.addingTimeInterval(10.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .neutral)
+
+        // After `awaySleepDelay` elapses while still visible & `.away`, emits `.sleeping` once.
+        clock.now = clock.now.addingTimeInterval(25.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .sleeping)
+        #expect(events.filter { $0 == .postureRequested(.sleeping) }.count == 1)
+        behavior.evaluateNextBehaviorStep()
+        #expect(events.filter { $0 == .postureRequested(.sleeping) }.count == 1)
+
+        // Returning `.away -> .active` after return absence wakes cleanly and triggers return greeting once.
+        events.removeAll()
+        clock.now = clock.now.addingTimeInterval(160.0)
+        behavior.handleActivityEvent(.stateChanged(from: .away, to: .active))
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(events.contains(.greetingRequested(reason: .workstationWakeOrUnlock)))
+
+        // Completing greet then entering OS `.sleeping` / `.locked` clears posture & blocks requests.
+        behavior.handleGreetCompleted()
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .locked))
+        #expect(behavior.mode == .paused)
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(behavior.requestPosture(.sleeping) == false)
+
+        behavior.handleActivityEvent(.stateChanged(from: .locked, to: .idle))
+        behavior.handleVisibilityChanged(false)
+        #expect(behavior.requestPosture(.sleeping) == false)
+        #expect(behavior.mode == .paused)
+
+        behavior.shutdown()
+    }
+
+    @Test("Greeting enforces cooldown, deduplicates clustered wake/visibility events, respects focus/interaction/rejection, and dispatches cleanly")
+    func greetingLifecycleCooldownDeduplicationSuppressionAndReconciliation() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 40_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                greetCooldown: 240.0,
+                greetReturnAbsenceDuration: 180.0
+            ),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 500, y: 350) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.2 }
+        )
+        behavior.onBehaviorEvent = { events.append($0) }
+        behavior.start()
+
+        // Quick hide/show (< 180s) does not spam a return greeting.
+        behavior.handleVisibilityChanged(false)
+        clock.now = clock.now.addingTimeInterval(30.0)
+        behavior.handleVisibilityChanged(true)
+        #expect(behavior.isGreetingActive == false)
+        #expect(!events.contains(where: { if case .greetingRequested = $0 { return true }; return false }))
+
+        // Real OS sleep -> wake after prolonged absence triggers greeting once; brief sleep blip (<180s) stays silent.
+        behavior.handleActivityEvent(.stateChanged(from: .unknown, to: .active))
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .sleeping))
+        clock.now = clock.now.addingTimeInterval(200.0)
+        behavior.handleActivityEvent(.stateChanged(from: .sleeping, to: .active))
+        #expect(behavior.isGreetingActive == true)
+        #expect(events.filter { $0 == .greetingRequested(reason: .workstationWakeOrUnlock) }.count == 1)
+
+        // Completion reconciles state cleanly; duplicate completion callback is a safe no-op.
+        behavior.handleGreetCompleted()
+        #expect(behavior.isGreetingActive == false)
+        behavior.handleGreetCompleted()
+        #expect(behavior.isGreetingActive == false)
+
+        // Second wake inside 240s cooldown is suppressed cleanly.
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .locked))
+        clock.now = clock.now.addingTimeInterval(60.0)
+        behavior.handleActivityEvent(.stateChanged(from: .locked, to: .active))
+        #expect(behavior.isGreetingActive == false)
+
+        // Communication or Fullscreen context suppresses unsolicited wake/visibility greetings.
+        clock.now = clock.now.addingTimeInterval(300.0)
+        behavior.handleContextEvent(.contextUpdated(DesktopContext(
+            foregroundApplicationName: "Slack",
+            foregroundBundleIdentifier: "com.tinyspeck.slackmacgap",
+            contextCategory: .communication
+        )))
+        behavior.handleVisibilityChanged(false)
+        clock.now = clock.now.addingTimeInterval(200.0)
+        behavior.handleVisibilityChanged(true)
+        #expect(behavior.isGreetingActive == false)
+
+        // Coordinator rejection reverts `isGreetingActive` & `lastGreetTimestamp`.
+        let prevGreetTime = behavior.lastGreetTimestamp
+        #expect(behavior.requestGreeting(reason: .explicitRequest) == true)
+        #expect(behavior.isGreetingActive == true)
+        behavior.reconcileEventDispatch(.greetingRequested(reason: .explicitRequest), accepted: false)
+        #expect(behavior.isGreetingActive == false)
+        #expect(behavior.lastGreetTimestamp == prevGreetTime)
+
+        // Verify coordinator dispatches `.postureRequested` / `.greetingRequested`, respects non-interruptible talk, and keeps ambient cues `.idle`-only.
+        let coordinator = CharacterAnimationCoordinator()
+        let character = EchoCharacterNode()
+        coordinator.attach(to: character)
+        coordinator.startIdle()
+
+        #expect(coordinator.handleBehaviorEvent(.postureRequested(.sitting)) == true)
+        #expect(coordinator.posture == .sitting)
+        #expect(coordinator.handleBehaviorEvent(.ambientCueTriggered(.curiousLook)) == false)
+        #expect(coordinator.handleBehaviorEvent(.greetingRequested(reason: .explicitRequest)) == true)
+        #expect(coordinator.state == .animating(.expressiveGreet))
+
+        // Non-interruptible talking blocks behavior posture & unsolicited greet.
+        #expect(coordinator.startTalking(intensity: 0.6) == true)
+        #expect(coordinator.handleBehaviorEvent(.greetingRequested(reason: .workstationWakeOrUnlock)) == false)
+        #expect(coordinator.handleBehaviorEvent(.postureRequested(.sitting)) == false)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+
+        coordinator.stop(immediate: true)
+        behavior.shutdown()
+    }
+
+    @Test("Stage B5.3B: Listening and thinking sessions enforce policy, timeouts, rollback, and seated posture preservation")
+    func listeningAndThinkingSessionsTimeoutSafetyAndCoordinatorDispatch() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 50_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+        var wanderCancelCount = 0
+
+        let windowController = DesktopWindowController(screenProvider: { [primaryScreen] })
+        windowController.show()
+        let movementController = EchoMovementController(
+            windowController: windowController,
+            screenProvider: { [primaryScreen] }
+        )
+
+        let coordinator = CharacterAnimationCoordinator()
+        let character = EchoCharacterNode()
+        coordinator.attach(to: character)
+        coordinator.startIdle()
+
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 5.0,
+                maxIdleDuration: 5.0,
+                wanderProbability: 1.0,
+                maxListeningDuration: 12.0,
+                maxThinkingDuration: 15.0
+            ),
+            windowController: windowController,
+            movementController: movementController,
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            nowProvider: { clock.now },
+            randomUnit: { 0.1 }
+        )
+        movementController.onMovementEvent = { [weak behavior] event in
+            if case .ended(let outcome) = event, case .cancelled = outcome {
+                wanderCancelCount += 1
+            }
+            behavior?.handleMovementEvent(event)
+        }
+        behavior.onBehaviorEvent = { [weak behavior] event in
+            events.append(event)
+            let accepted = coordinator.handleBehaviorEvent(event)
+            behavior?.reconcileEventDispatch(event, accepted: accepted)
+        }
+
+        // Rejected before start.
+        #expect(behavior.beginListening() == false)
+        #expect(behavior.beginThinking() == false)
+
+        behavior.start()
+
+        // Starting listening from sitting preserves sitting posture across listen -> think -> end.
+        #expect(behavior.requestPosture(.sitting) == true)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(coordinator.posture == .sitting)
+
+        #expect(behavior.beginListening() == true)
+        #expect(behavior.activeExpressionSession == .listening)
+        #expect(coordinator.state == .transitioning(to: .expressiveListen))
+        // Re-entrant beginListening is idempotent without duplicate events.
+        let listenCountBefore = events.filter { $0 == .listeningStarted }.count
+        #expect(behavior.beginListening() == true)
+        #expect(events.filter { $0 == .listeningStarted }.count == listenCountBefore)
+
+        // Decision step before timeout keeps listening active without starting wander.
+        clock.now = clock.now.addingTimeInterval(5.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activeExpressionSession == .listening)
+
+        // Timeout past maxListeningDuration ends session and restores seated posture.
+        clock.now = clock.now.addingTimeInterval(10.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(events.contains(.expressiveSessionEnded(immediate: false)))
+        #expect(behavior.activePostureIntent == .sitting)
+
+        // Switching listen -> think -> immediate end restores sitting cleanly.
+        #expect(behavior.beginListening() == true)
+        #expect(behavior.beginThinking() == true)
+        #expect(behavior.activeExpressionSession == .thinking)
+        #expect(coordinator.state == .transitioning(to: .expressiveThink))
+        #expect(behavior.endExpressiveSession(immediate: true) == true)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(coordinator.posture == .sitting)
+
+        // Starting thinking cancels an active autonomous wander.
+        _ = behavior.requestPosture(.neutral)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.mode == .wandering)
+        #expect(behavior.beginThinking() == true)
+        #expect(wanderCancelCount >= 1)
+        #expect(behavior.mode == .resting)
+        #expect(behavior.activeExpressionSession == .thinking)
+
+        // Coordinator rejection rolls back session intent cleanly.
+        coordinator.stop(immediate: true)
+        #expect(behavior.beginListening() == false)
+        #expect(behavior.activeExpressionSession == .thinking)
+
+        // Interaction drag preemption and pause clear active expressive session.
+        behavior.handleInteractionEvent(.dragStarted)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(behavior.beginThinking() == false)
+
+        behavior.handleInteractionEvent(.dragEnded)
+        coordinator.startIdle()
+        #expect(behavior.beginListening() == true)
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .locked))
+        #expect(behavior.mode == .paused)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(events.contains(.expressiveSessionEnded(immediate: true)))
+
+        behavior.shutdown()
+        windowController.close()
+    }
+
+    @Test("Stage B5.3B: Talking session clamps intensity, resists tap preemption, yields to drag, and preserves seated compatibility")
+    func talkingSessionClampingPolicyGateTapResistanceAndDragPreemption() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 60_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+
+        let coordinator = CharacterAnimationCoordinator()
+        let character = EchoCharacterNode()
+        coordinator.attach(to: character)
+        coordinator.startIdle()
+
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(maxTalkingDuration: 20.0),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.2 }
+        )
+        behavior.onBehaviorEvent = { [weak behavior] event in
+            events.append(event)
+            let accepted = coordinator.handleBehaviorEvent(event)
+            behavior?.reconcileEventDispatch(event, accepted: accepted)
+        }
+        behavior.start()
+
+        #expect(behavior.requestPosture(.sitting) == true)
+        #expect(behavior.startTalking(intensity: 1.75) == true)
+        #expect(behavior.activeExpressionSession == .talking)
+        #expect(events.contains(.talkingStarted(intensity: 1.0)))
+        #expect(coordinator.state == .animating(.expressiveTalk))
+        #expect(coordinator.currentTalkIntensity == 1.0)
+
+        // Re-entrant startTalking and out-of-range/NaN updates clamp cleanly without re-emitting talkingStarted.
+        #expect(behavior.startTalking(intensity: 0.4) == true)
+        #expect(events.filter { if case .talkingStarted = $0 { return true }; return false }.count == 1)
+        #expect(events.contains(.talkingIntensityUpdated(intensity: 0.4)))
+        #expect(behavior.updateTalkingIntensity(.nan) == true)
+        #expect(events.contains(.talkingIntensityUpdated(intensity: 0.0)))
+
+        // Talking blocks posture changes and unsolicited wake greetings, and resists tap preemption.
+        #expect(behavior.requestPosture(.neutral) == false)
+        #expect(behavior.requestGreeting(reason: .explicitRequest) == false)
+        behavior.handleInteractionEvent(.tapTriggered)
+        #expect(behavior.activeExpressionSession == .talking)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+
+        // stopTalking ends speech cleanly and restores seated posture.
+        #expect(behavior.stopTalking(immediate: true) == true)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(behavior.stopTalking() == false)
+        #expect(coordinator.posture == .sitting)
+        #expect(coordinator.state == .animating(.postureSit))
+
+        // Drag preempts active talking and clears session intent.
+        #expect(behavior.startTalking(intensity: 0.55) == true)
+        #expect(behavior.activeExpressionSession == .talking)
+        coordinator.handleInteractionEvent(.dragStarted)
+        behavior.handleInteractionEvent(.dragStarted)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(coordinator.state == .animating(.interactionPickedUp))
+
+        coordinator.stop(immediate: true)
+        behavior.shutdown()
+    }
+
+    @Test("Stage B5.4: Animation preview presets switch all states cleanly, bypass greet cooldown only on explicit preview, and obey safety gates")
+    func animationPreviewPresetsPolicyGatesAndStateTransitions() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 70_000)
+        }
+        let clock = Clock()
+
+        let coordinator = CharacterAnimationCoordinator()
+        let character = EchoCharacterNode()
+        coordinator.attach(to: character)
+        coordinator.startIdle()
+
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(greetCooldown: 240.0),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.2 }
+        )
+        behavior.onBehaviorEvent = { [weak behavior] event in
+            let accepted = coordinator.handleBehaviorEvent(event)
+            behavior?.reconcileEventDispatch(event, accepted: accepted)
+        }
+        behavior.start()
+
+        #expect(behavior.triggerAnimationPreview(.sit) == true)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(coordinator.posture == .sitting)
+
+        #expect(behavior.triggerAnimationPreview(.sleep) == true)
+        #expect(behavior.activePostureIntent == .sleeping)
+        #expect(coordinator.posture == .sleeping)
+
+        #expect(behavior.triggerAnimationPreview(.greet) == true)
+        #expect(behavior.isGreetingActive == true)
+        #expect(coordinator.state == .animating(.expressiveGreet))
+
+        // Standard requestGreeting still respects cooldown even after preview greet.
+        behavior.handleGreetCompleted()
+        coordinator.stop(immediate: true)
+        coordinator.startIdle()
+        #expect(behavior.requestGreeting(reason: .explicitRequest) == false)
+
+        // Explicit preview greet bypasses cooldown cleanly while respecting safety/policy gates.
+        #expect(behavior.triggerAnimationPreview(.greet) == true)
+        #expect(behavior.isGreetingActive == true)
+        #expect(coordinator.state == .animating(.expressiveGreet))
+
+        #expect(behavior.triggerAnimationPreview(.listen) == true)
+        #expect(behavior.activeExpressionSession == .listening)
+        #expect(coordinator.state == .transitioning(to: .expressiveListen))
+
+        #expect(behavior.triggerAnimationPreview(.think) == true)
+        #expect(behavior.activeExpressionSession == .thinking)
+        #expect(coordinator.state == .transitioning(to: .expressiveThink))
+
+        #expect(behavior.triggerAnimationPreview(.talkCalm) == true)
+        #expect(behavior.activeExpressionSession == .talking)
+        #expect(coordinator.state == .animating(.expressiveTalk))
+        #expect(coordinator.currentTalkIntensity == 0.35)
+
+        #expect(behavior.triggerAnimationPreview(.talkEnergetic) == true)
+        #expect(coordinator.currentTalkIntensity == 0.85)
+
+        // Switching preview from non-interruptible talk directly to sit/idle exits talk cleanly.
+        #expect(behavior.triggerAnimationPreview(.sit) == true)
+        #expect(behavior.activeExpressionSession == .none)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(coordinator.posture == .sitting)
+
+        #expect(behavior.triggerAnimationPreview(.idle) == true)
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(behavior.activeExpressionSession == .none)
+
+        // Safety gates: drag or lock pauses block animation previews completely.
+        behavior.handleInteractionEvent(.dragStarted)
+        #expect(behavior.triggerAnimationPreview(.greet) == false)
+        behavior.handleInteractionEvent(.dragEnded)
+
+        behavior.handleActivityEvent(.stateChanged(from: .active, to: .locked))
+        #expect(behavior.triggerAnimationPreview(.listen) == false)
+
+        coordinator.stop(immediate: true)
+        behavior.shutdown()
+    }
 }

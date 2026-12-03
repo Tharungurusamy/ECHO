@@ -66,6 +66,9 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
     public let pendingReviewCount: Int
     public let isDegradedMemoryStore: Bool
     public let isReviewQueueAtCapacity: Bool
+    public let activePosture: BehaviorPostureDirective
+    public let activeExpressionSession: BehaviorExpressionSessionState
+    public let isGreetingActive: Bool
 
     public init(
         presenceMode: PresenceMode,
@@ -73,7 +76,10 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
         settings: EchoSettings,
         pendingReviewCount: Int,
         isDegradedMemoryStore: Bool,
-        isReviewQueueAtCapacity: Bool
+        isReviewQueueAtCapacity: Bool,
+        activePosture: BehaviorPostureDirective = .neutral,
+        activeExpressionSession: BehaviorExpressionSessionState = .none,
+        isGreetingActive: Bool = false
     ) {
         self.presenceMode = presenceMode
         self.isWindowVisible = isWindowVisible
@@ -81,6 +87,9 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
         self.pendingReviewCount = pendingReviewCount
         self.isDegradedMemoryStore = isDegradedMemoryStore
         self.isReviewQueueAtCapacity = isReviewQueueAtCapacity
+        self.activePosture = activePosture
+        self.activeExpressionSession = activeExpressionSession
+        self.isGreetingActive = isGreetingActive
     }
 }
 
@@ -101,6 +110,7 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         case openSettings = 110
         case openMemoryReview = 111
         case quit = 112
+        case previewAnimationSubmenu = 113
     }
 
     public struct Handlers {
@@ -110,6 +120,7 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         public let onRepositionToDefault: () -> Void
         public let onSelectPersonalityPreset: (PersonalityPreset) -> Void
         public let onSelectWindowLevel: (DesktopWindowLevel) -> Void
+        public let onPreviewAnimation: (AnimationPreviewPreset) -> Void
         public let onToggleActivityMonitoring: () -> Void
         public let onToggleAutomaticMemory: () -> Void
         public let onToggleMenuBarOnly: () -> Void
@@ -124,6 +135,7 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
             onRepositionToDefault: @escaping () -> Void,
             onSelectPersonalityPreset: @escaping (PersonalityPreset) -> Void,
             onSelectWindowLevel: @escaping (DesktopWindowLevel) -> Void,
+            onPreviewAnimation: @escaping (AnimationPreviewPreset) -> Void = { _ in },
             onToggleActivityMonitoring: @escaping () -> Void,
             onToggleAutomaticMemory: @escaping () -> Void,
             onToggleMenuBarOnly: @escaping () -> Void,
@@ -137,6 +149,7 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
             self.onRepositionToDefault = onRepositionToDefault
             self.onSelectPersonalityPreset = onSelectPersonalityPreset
             self.onSelectWindowLevel = onSelectWindowLevel
+            self.onPreviewAnimation = onPreviewAnimation
             self.onToggleActivityMonitoring = onToggleActivityMonitoring
             self.onToggleAutomaticMemory = onToggleAutomaticMemory
             self.onToggleMenuBarOnly = onToggleMenuBarOnly
@@ -161,6 +174,7 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
     private var openReviewItem: NSMenuItem!
     private var presetItems: [PersonalityPreset: NSMenuItem] = [:]
     private var windowLevelItems: [DesktopWindowLevel: NSMenuItem] = [:]
+    private var previewItems: [AnimationPreviewPreset: NSMenuItem] = [:]
 
     public init(
         statusItem: any StatusItemProviding = SystemStatusItemAdapter(),
@@ -209,6 +223,11 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         }
         for (level, item) in windowLevelItems {
             item.state = (snapshot.settings.windowLevel == level) ? .on : .off
+        }
+        let previewAllowed = snapshot.isWindowVisible && snapshot.presenceMode != .paused
+        for (preview, item) in previewItems {
+            item.isEnabled = previewAllowed
+            item.state = isPreviewActive(preview, in: snapshot) ? .on : .off
         }
 
         toggleActivityItem.state = snapshot.settings.isActivityMonitoringEnabled ? .on : .off
@@ -303,6 +322,24 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         levelRoot.submenu = levelMenu
         menu.addItem(levelRoot)
 
+        let previewRoot = NSMenuItem(title: "Preview Animation", action: nil, keyEquivalent: "")
+        previewRoot.tag = MenuTag.previewAnimationSubmenu.rawValue
+        let previewMenu = NSMenu(title: "Preview Animation")
+        previewMenu.autoenablesItems = false
+        for preview in AnimationPreviewPreset.allCases {
+            let item = NSMenuItem(
+                title: preview.rawValue,
+                action: #selector(handlePreviewAnimation(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = preview.rawValue
+            previewItems[preview] = item
+            previewMenu.addItem(item)
+        }
+        previewRoot.submenu = previewMenu
+        menu.addItem(previewRoot)
+
         toggleActivityItem = makeItem(
             title: "Activity Awareness",
             action: #selector(handleToggleActivity),
@@ -395,6 +432,38 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         }
         handlers.onSelectWindowLevel(level)
         refresh()
+    }
+
+    @objc private func handlePreviewAnimation(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let preview = AnimationPreviewPreset(rawValue: raw) else {
+            return
+        }
+        handlers.onPreviewAnimation(preview)
+        refresh()
+    }
+
+    private func isPreviewActive(_ preview: AnimationPreviewPreset, in snapshot: StatusBarStateSnapshot) -> Bool {
+        if snapshot.isGreetingActive {
+            return preview == .greet
+        }
+        switch snapshot.activeExpressionSession {
+        case .listening:
+            return preview == .listen
+        case .thinking:
+            return preview == .think
+        case .talking:
+            return preview == .talkCalm || preview == .talkEnergetic
+        case .none:
+            switch snapshot.activePosture {
+            case .neutral:
+                return preview == .idle
+            case .sitting:
+                return preview == .sit
+            case .sleeping:
+                return preview == .sleep
+            }
+        }
     }
 
     @objc private func handleToggleActivity() {
