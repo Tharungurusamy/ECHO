@@ -623,7 +623,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let current = settingsStore.settings
-        let provider = LLMProviderKind(rawValue: current.llmProviderId) ?? .openai
+        let provider = LLMProviderKind(rawValue: current.llmProviderId) ?? .ollamaLocal
         let storedKey: String? = clearKey ? nil : (provider.requiresAPIKey ? (try? keychainStore.readAPIKey(for: provider)) : nil)
         let request = BridgeCognitiveConfigRequest(
             provider: provider.rawValue,

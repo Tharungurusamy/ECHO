@@ -89,10 +89,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         allowsAutomaticMemoryProcessing: Bool = true,
         personalityPreset: PersonalityPreset = .balanced,
         savedWindowOrigin: CodableWindowOrigin? = nil,
-        llmProviderId: String = "openai",
+        llmProviderId: String = "ollama_local",
         llmDefaultTier: String = "fast",
-        llmFastModel: String = "gpt-4o-mini",
-        llmReasoningModel: String = "gpt-4o",
+        llmFastModel: String = "qwen2.5:7b",
+        llmReasoningModel: String = "qwen2.5:7b",
         isVoiceEnabled: Bool = true,
         isVoiceMuted: Bool = false,
         preferredVoiceIdentifier: String = "",
@@ -116,10 +116,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.allowsAutomaticMemoryProcessing = allowsAutomaticMemoryProcessing
         self.personalityPreset = personalityPreset
         self.savedWindowOrigin = savedWindowOrigin
-        self.llmProviderId = Self.normalizeToken(llmProviderId, fallback: "openai")
+        self.llmProviderId = Self.normalizeToken(llmProviderId, fallback: "ollama_local")
         self.llmDefaultTier = Self.normalizeTier(llmDefaultTier)
-        self.llmFastModel = Self.normalizeToken(llmFastModel, fallback: "gpt-4o-mini")
-        self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "gpt-4o")
+        self.llmFastModel = Self.normalizeToken(llmFastModel, fallback: "qwen2.5:7b")
+        self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "qwen2.5:7b")
         self.isVoiceEnabled = isVoiceEnabled
         self.isVoiceMuted = isVoiceMuted
         self.preferredVoiceIdentifier = preferredVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)

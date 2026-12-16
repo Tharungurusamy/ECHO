@@ -541,3 +541,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Reconciled all stale pre-implementation headers/layouts across `README.md`, `docs/{ARCHITECTURE,TECH_STACK,PROJECT_STRUCTURE,TASKS,MILESTONES,CURRENT_PHASE,CHANGELOG,TESTING,SESSION_LOG,README}.md`, and `Documentation/*` to reflect verified ECHO v1.0 (`PHASE-A`–`PHASE-P`, `73/73` = `100.0%`).
   - Verified clean end-to-end `./scripts/verify.sh` + live `dist/Echo.app` non-interactive launch/UDS `/v1/health`/`osascript` quit (`ZERO_ORPHANS`, `LOGS_SECRET_FREE`, `CODESIGN_STRICT_OK`, `BOUNDARY_CLEAN`).
 - **Consequences:** All 16 roadmap macro phases (`PHASE-A`–`PHASE-P` / `73` milestones) are verified and synchronized as ECHO v1.0 baseline.
+
+---
+
+## ADR-073: Keyless Local Ollama Default (`ollama_local` / `qwen2.5:7b`) (`Post-v1.0`, `2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** ECHO's initial clean-launch settings defaulted `llmProviderId` to `"openai"`, causing first-run users without cloud API keys to see an `"unconfigured"` API-key prompt despite `LLMProviderKind.ollamaLocal` (`requiresAPIKey == false`) already existing across Swift and Python (`G1`).
+- **Decision:**
+  - Committed verified ECHO v1.0 baseline onto `main` (`fc95e01`), installed macOS [Ollama.app](file:///Applications/Ollama.app) (`0.40.22`), and pulled `qwen2.5:7b` (`4.7 GB`).
+  - Changed clean-launch defaults in `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoPlatform/Security/KeychainStore.swift`, `Sources/EchoApp/UI/SettingsViewModel.swift`, `Sources/EchoApp/AppDelegate.swift`, and `backend/echo_core/cognitive/types.py` to `ollama_local` with `qwen2.5:7b` for both `fast` and `reasoning` tiers (`http://127.0.0.1:11434/v1`), surfacing the local endpoint & zero-key status note in `SettingsView.swift`.
+  - Updated `Tests/EchoAppTests/EchoAppTests.swift` to verify keyless default `.ollamaLocal` sync (`status == "ready"`, `hasApiKey == false`) alongside cloud Keychain isolation.
+- **Consequences:** Fresh ECHO launches run chat, streaming SSE, and structured extraction completely offline with local Ollama and zero cloud API keys required, while optional cloud providers remain selectable in Settings.

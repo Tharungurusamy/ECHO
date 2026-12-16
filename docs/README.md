@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, ECHO v1.0 Verified Release Baseline, `ADR-072`)** — Floating popover focus/panel polish, status bar clarity, full `docs/` + `Documentation/` reconciliation, live `dist/Echo.app` `0600` `echo.sock` `/v1/health` + clean quit (`ZERO_ORPHANS` / `LOGS_SECRET_FREE`), **`240/240` Swift tests across `58` suites in `27.098s` sequential `--no-parallel`**, `0` Swift warnings, **`112/112` `pytest` in `13.04s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0` commit `fc95e01`) + Post-v1.0 Local Ollama Default (`ADR-073`)** — Keyless `ollama_local` (`qwen2.5:7b` @ `http://127.0.0.1:11434/v1`), live SSE chat & structured extraction verified with Ollama `0.40.22`, **`240/240` Swift tests across `58` suites in `26.817s` sequential `--no-parallel`**, `0` Swift warnings, **`112/112` `pytest` in `12.68s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0: Keyless Local Ollama Default (`qwen2.5:7b`, `ADR-073`)
+- **Goal:** Eliminate API key prompts on clean launch by defaulting ECHO to local Ollama (`ollama_local`, `qwen2.5:7b`, `http://127.0.0.1:11434/v1`) and verify live offline inference end-to-end (`ADR-073`).
+- **Files Modified:** `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoPlatform/Security/KeychainStore.swift`, `Sources/EchoApp/UI/{SettingsViewModel.swift,SettingsView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `backend/echo_core/cognitive/types.py`, `Tests/EchoAppTests/EchoAppTests.swift`, `Documentation/*`, `docs/*` + `ADR-073`.
+- **Verification:** Installed macOS `Ollama 0.40.22` + pulled `qwen2.5:7b`; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`240/240` Swift tests across `58` suites in `26.817s`**, `0` Swift warnings, Ruff `All checks passed!`, **`112/112` `pytest` in `12.68s`**, `Build of product 'EchoApp' complete! (5.10s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` verified `/v1/cognitive/health?verify_network=true` (`status=ready`, `requires_api_key=false`, `detail=network_verified`), streaming SSE `/v1/cognitive/chat` (`1976.98 ms`), structured `/v1/memory/extract` (`created_semantic_ids=[1]`), `ZERO_ORPHANS`, and `LOGS_SECRET_FREE`.
 
 ### 2026-12-16 — `PHASE-P` Milestone `P4` & Release Sign-Off: UI Polish, Docs Sync & Final Review
 - **Goal:** Finalize UI/popover ergonomics polish, reconcile all `docs/` and `Documentation/` references against the actual codebase, and execute final release-readiness verification (`ADR-072`, closes `PHASE-P` / ECHO v1.0).

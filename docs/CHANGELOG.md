@@ -5,6 +5,10 @@ All notable milestone-level accomplishments verified against acceptance criteria
 
 ---
 
+## [Post-v1.0 — Local Ollama Default (`ADR-073`, `2026-12-16`)]
+- **Changed:** Defaulted clean-launch cognitive settings from `openai` to keyless Local Ollama (`ollama_local`, `qwen2.5:7b` for both `fast` and `reasoning`, `http://127.0.0.1:11434/v1`) across [EchoSettings.swift](file:///Users/tharun/projects/ai%20agent/Sources/EchoPresence/Settings/EchoSettings.swift), [KeychainStore.swift](file:///Users/tharun/projects/ai%20agent/Sources/EchoPlatform/Security/KeychainStore.swift), [SettingsViewModel.swift](file:///Users/tharun/projects/ai%20agent/Sources/EchoApp/UI/SettingsViewModel.swift), [SettingsView.swift](file:///Users/tharun/projects/ai%20agent/Sources/EchoApp/UI/SettingsView.swift), [AppDelegate.swift](file:///Users/tharun/projects/ai%20agent/Sources/EchoApp/AppDelegate.swift), and [types.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/cognitive/types.py); updated [EchoAppTests.swift](file:///Users/tharun/projects/ai%20agent/Tests/EchoAppTests/EchoAppTests.swift) for keyless `.ollamaLocal` + Keychain checks (`ADR-073`).
+- **Verified:** Installed macOS `Ollama 0.40.22` + pulled `qwen2.5:7b` (`4.7 GB`); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`240/240` Swift tests across `58` suites in `26.817s`**, `0` Swift warnings, Ruff **`All checks passed!`**, **`112/112` `pytest` in `12.68s`**, `Build of product 'EchoApp' complete! (5.10s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` verified `/v1/cognitive/health?verify_network=true` (`status=ready`, `requires_api_key=false`, `detail=network_verified`), streaming `/v1/cognitive/chat` (`1976.98 ms`), structured `/v1/memory/extract` (`created_semantic_ids=[1]`), `ZERO_ORPHANS`, and `LOGS_SECRET_FREE`.
+
 ## [v1.0 — All Macro Phases 1–14 (`PHASE-A`–`PHASE-P` `COMPLETED`; `73/73` = `100.0%`)]
 
 ### `PHASE-P` Milestone `P4` & Release Sign-Off — UI/Behaviour Polish, Documentation Sync & Final System Review (2026-12-16)

@@ -4,6 +4,10 @@
 
 ---
 
+## Post-v1.0 — Keyless Local Ollama Default (`qwen2.5:7b`, `2026-12-16`)
+- **Modified:** Switched clean-launch cognitive defaults to `ollama_local` (`qwen2.5:7b` for both `fast` and `reasoning` @ `http://127.0.0.1:11434/v1`) across `EchoSettings.swift`, `KeychainStore.swift`, `SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`, and `backend/echo_core/cognitive/types.py`; updated `Tests/EchoAppTests/EchoAppTests.swift` for keyless `.ollamaLocal` sync and cloud Keychain tests (`ADR-073`).
+- **Verified:** Installed macOS `Ollama 0.40.22` + pulled `qwen2.5:7b`; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `240/240` Swift tests across `58` suites in `26.817s`, `0` Swift warnings, Ruff `All checks passed!`, `112/112` `pytest` in `12.68s`, `Build of product 'EchoApp' complete! (5.10s)`, `CODESIGN_STRICT_OK`); live `dist/Echo.app` verified Ollama health (`network_verified`, `has_api_key=false`), SSE chat (`1976.98 ms`), structured extraction, `ZERO_ORPHANS`, `LOGS_SECRET_FREE`.
+
 ## `PHASE-P` Milestone `P4` & Release Sign-Off — UI/Behaviour Polish, Documentation Sync & Final Review (`2026-12-16`)
 - **Modified:** `Sources/EchoApp/UI/ChatPopoverController.swift` (`isFloatingPanel = true`, `hidesOnDeactivate = false`), `Sources/EchoApp/UI/StatusBarController.swift` (mode/visibility tooltip clarity), `Tests/EchoAppTests/EchoAppTests.swift`, `README.md`, `docs/*`, and `Documentation/*`.
 - **Verified:** Clean `./scripts/verify.sh` (`BOUNDARY_CLEAN`, `240/240` Swift tests across `58` suites in `27.098s`, `0` Swift warnings, Ruff `All checks passed!`, `112/112` `pytest` in `13.04s`, `Build of product 'EchoApp' complete! (4.66s)`, `CODESIGN_STRICT_OK`) + live `open -g -n "dist/Echo.app"` `0600` `echo.sock` `/v1/health` + `osascript` clean quit (`ZERO_ORPHANS`, `LOGS_SECRET_FREE`).

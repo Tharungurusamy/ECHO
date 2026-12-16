@@ -186,7 +186,7 @@ public final class SettingsViewModel {
     }
 
     public var selectedLLMProvider: LLMProviderKind {
-        LLMProviderKind(rawValue: settings.llmProviderId) ?? .openai
+        LLMProviderKind(rawValue: settings.llmProviderId) ?? .ollamaLocal
     }
 
     public var selectedLLMDefaultTier: LLMModelTier {

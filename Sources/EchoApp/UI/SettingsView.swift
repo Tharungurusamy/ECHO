@@ -319,6 +319,20 @@ public struct SettingsView: View {
                     }
                 }
 
+                if !viewModel.selectedLLMProvider.requiresAPIKey,
+                   let localEndpoint = viewModel.selectedLLMProvider.defaultBaseURL {
+                    HStack {
+                        Text("Local Endpoint")
+                        Spacer()
+                        Text(localEndpoint)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("Runs offline against your local Ollama daemon — no cloud API key needed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 if viewModel.selectedLLMProvider.requiresAPIKey {
                     HStack(spacing: 8) {
                         SecureField(

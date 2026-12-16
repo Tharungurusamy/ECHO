@@ -1433,15 +1433,15 @@ struct EchoAppStage2CTests {
     @Test("G1 settings Keychain secret isolation, legacy JSON compatibility, and live UDS cognitive sync")
     @MainActor
     func cognitiveSettingsKeychainAndLiveSidecarSync() async throws {
-        // Legacy A14 JSON payload without cognitive keys decodes with defaults cleanly
+        // Legacy A14 JSON payload without cognitive keys decodes with keyless local Ollama defaults cleanly
         let legacyJSON = #"{"isDesktopPresenceVisible":false,"personalityPreset":"calm"}"#
         let decodedLegacy = try JSONDecoder().decode(EchoSettings.self, from: Data(legacyJSON.utf8))
         #expect(decodedLegacy.isDesktopPresenceVisible == false)
         #expect(decodedLegacy.personalityPreset == .calm)
-        #expect(decodedLegacy.llmProviderId == "openai")
+        #expect(decodedLegacy.llmProviderId == "ollama_local")
         #expect(decodedLegacy.llmDefaultTier == "fast")
-        #expect(decodedLegacy.llmFastModel == "gpt-4o-mini")
-        #expect(decodedLegacy.llmReasoningModel == "gpt-4o")
+        #expect(decodedLegacy.llmFastModel == "qwen2.5:7b")
+        #expect(decodedLegacy.llmReasoningModel == "qwen2.5:7b")
 
         let suiteName = "com.echo.g1.cognitive.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1524,6 +1524,23 @@ struct EchoAppStage2CTests {
             }
         )
 
+        // Confirm clean-launch default syncs keyless Local Ollama cleanly as ready (no API key needed)
+        var initialLocalHealth: BridgeCognitiveHealthResponse?
+        let localDeadline = Date().addingTimeInterval(4.0)
+        while Date() < localDeadline {
+            if let current = try? await delegate.sidecarSupervisor.udsClient.cognitiveHealth(),
+               current.provider == "ollama_local" && current.status == "ready" {
+                initialLocalHealth = current
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(initialLocalHealth?.provider == "ollama_local")
+        #expect(initialLocalHealth?.status == "ready")
+        #expect(initialLocalHealth?.hasApiKey == false)
+
+        // Switching to a cloud provider stores its API key strictly inside Keychain (never UserDefaults)
+        viewModel.selectLLMProvider(.openai)
         let testSecret = "sk-proj-EchoG1KeychainIsolation998877"
         viewModel.selectLLMDefaultTier(.reasoning)
         viewModel.apiKeyDraft = testSecret

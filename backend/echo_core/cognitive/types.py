@@ -45,7 +45,7 @@ class ProviderKind(StrEnum):
             ProviderKind.OPENAI: "gpt-4o-mini",
             ProviderKind.ANTHROPIC: "claude-3-5-haiku-latest",
             ProviderKind.GEMINI: "gemini-2.5-flash",
-            ProviderKind.OLLAMA_LOCAL: "llama3.2",
+            ProviderKind.OLLAMA_LOCAL: "qwen2.5:7b",
         }
         return defaults[self]
 
@@ -55,7 +55,7 @@ class ProviderKind(StrEnum):
             ProviderKind.OPENAI: "gpt-4o",
             ProviderKind.ANTHROPIC: "claude-sonnet-4-20250514",
             ProviderKind.GEMINI: "gemini-2.5-pro",
-            ProviderKind.OLLAMA_LOCAL: "qwen2.5:14b",
+            ProviderKind.OLLAMA_LOCAL: "qwen2.5:7b",
         }
         return defaults[self]
 
