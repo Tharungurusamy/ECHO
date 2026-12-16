@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 — Live Laptop Interaction Bridge (`2026-12-16`)
+- **Added:** `SecurityPolicyConfig.default_desktop()` (`gate.py`), `backend/tests/test_laptop_interaction_wiring.py`, and `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`.
+- **Modified:** Wired `default_desktop()` into `runtime.py`; added runtime allowlists & balanced JSON parsing to `planner.py`; enriched step summaries in `reporter.py`; added ⚡ Action Mode & safe user-intent desktop action routing in `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, and `AppDelegate.swift` (`ADR-076`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `242/242` Swift tests in `26.562s`, `0` warnings, Ruff clean, `115/115` `pytest` in `13.23s`, `CODESIGN_STRICT_OK`); live `Echo.app` verified local Ollama `fs.search` on `$HOME/Desktop` and blocked `~/.ssh/id_rsa` (`protected_system_path`).
+
 ## Post-v1.0 Stage 3 — `qwen2.5:14b` Reasoning, On-Device Voice & FIFO Sync (`2026-12-16`)
 - **Modified:** Wired `qwen2.5:14b` as Ollama default `reasoning` tier (`KeychainStore.swift`, `EchoSettings.swift`, `types.py`, `EchoAppTests.swift`), serialized `AppDelegate.syncCognitiveConfigToSidecar` via `pendingCognitiveSyncTask`, and added on-device voice privacy caption in `SettingsView.swift` (`ADR-075`).
 - **Verified:** Pulled `qwen2.5:14b` (`9.0 GB`), confirmed `ON_DEVICE_STT: true` & `180` macOS voices; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `240/240` Swift tests in `26.920s`, `0` warnings, Ruff clean, `113/113` `pytest` in `13.06s`, `CODESIGN_STRICT_OK`); live `Echo.app` streamed `qwen2.5:14b` reasoning (`"Reasoning model live, confirmed."`, `5031.91 ms`).

@@ -1,0 +1,105 @@
+"""Tests for desktop runtime SecurityPolicyConfig, Planner JSON extraction, and Reporter output."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from echo_core.agents.planner import Planner
+from echo_core.agents.reporter import Reporter
+from echo_core.agents.types import TaskRecord, TaskStatus, TaskStepRecord, TaskStepStatus
+from echo_core.security.gate import PathContainmentError, SecurityGate, SecurityPolicyConfig
+from echo_core.tools.registry import ToolRegistry
+from echo_core.tools.types import RiskTier
+
+
+def test_default_desktop_security_policy_allows_user_folders_and_blocks_sensitive_paths(
+    tmp_path: Path,
+) -> None:
+    fake_home = tmp_path / "home"
+    desktop = fake_home / "Desktop"
+    docs = fake_home / "Documents"
+    downloads = fake_home / "Downloads"
+    ssh_dir = fake_home / ".ssh"
+    for folder in (desktop, docs, downloads, ssh_dir):
+        folder.mkdir(parents=True)
+    secret = ssh_dir / "id_rsa"
+    secret.write_text("PRIVATE", encoding="utf-8")
+
+    policy = SecurityPolicyConfig.default_desktop(home=fake_home)
+    gate = SecurityGate(policy=policy)
+
+    assert gate.validate_path(str(desktop / "notes.txt")) == (desktop / "notes.txt").resolve()
+    assert gate.validate_path(str(downloads / "file.pdf")) == (downloads / "file.pdf").resolve()
+    assert gate.validate_url("https://github.com/ollama/ollama").startswith("https://github.com")
+
+    with pytest.raises(PathContainmentError):
+        gate.validate_path(str(secret))
+    with pytest.raises(PathContainmentError):
+        gate.validate_path("/etc/passwd")
+    with pytest.raises(Exception):
+        gate.validate_url("http://169.254.169.254/latest/meta-data")
+
+
+def test_planner_extracts_prose_wrapped_json_and_reporter_formats_step_highlights() -> None:
+    planner = Planner(registry=ToolRegistry(), security_gate=SecurityGate())
+    wrapped = (
+        "Sure! Here is the plan:\n"
+        '{"rationale": "Open Notes", "steps": ['
+        '{"title": "Open Notes app", "tool_name": "app.open", '
+        '"tool_args": {"app_name": "Notes"}, "expected_output_keys": []}'
+        "]}\nLet me know if needed."
+    )
+    steps, rationale = planner._parse_llm_plan(wrapped)
+    assert rationale == "Open Notes"
+    assert len(steps) == 1
+    assert steps[0].tool_name == "app.open"
+
+    now = "2026-12-16T23:25:00Z"
+    task = TaskRecord(
+        id="t1",
+        goal="Search Desktop and open Notes",
+        status=TaskStatus.COMPLETED,
+        current_step_index=2,
+        error_message=None,
+        result_summary=None,
+        metadata={},
+        created_at=now,
+        updated_at=now,
+        completed_at=now,
+        steps=(
+            TaskStepRecord(
+                id="s1",
+                task_id="t1",
+                step_index=0,
+                title="Search Desktop",
+                tool_name="fs.search",
+                tool_args={"root": "/Users/tharun/Desktop"},
+                risk_tier=RiskTier.READ_ONLY,
+                status=TaskStepStatus.COMPLETED,
+                output={"matches": ["/Users/tharun/Desktop/todo.txt"]},
+                error_message=None,
+                created_at=now,
+                updated_at=now,
+            ),
+            TaskStepRecord(
+                id="s2",
+                task_id="t1",
+                step_index=1,
+                title="Open Notes",
+                tool_name="app.open",
+                tool_args={"app_name": "Notes"},
+                risk_tier=RiskTier.DESTRUCTIVE_EXTERNAL,
+                status=TaskStepStatus.COMPLETED,
+                output={"app_name": "Notes"},
+                error_message=None,
+                created_at=now,
+                updated_at=now,
+            ),
+        ),
+    )
+    report = Reporter().build_report(task)
+    assert "2/2 steps verified cleanly" in report.summary
+    assert "Found 1 file(s): todo.txt" in report.summary
+    assert "Opened Notes" in report.summary

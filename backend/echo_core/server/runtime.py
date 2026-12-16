@@ -11,6 +11,7 @@ from pathlib import Path
 import uvicorn
 
 from echo_core.config import EchoCoreConfig
+from echo_core.security import SecurityPolicyConfig
 from echo_core.server.app import create_app
 
 
@@ -61,6 +62,7 @@ def serve_uds(
 
     app = create_app(
         config,
+        security_policy=SecurityPolicyConfig.default_desktop(),
         shutdown_callback=_on_shutdown,
         heartbeat_interval=heartbeat_interval,
         watchdog_poll_interval=watchdog_poll_interval,

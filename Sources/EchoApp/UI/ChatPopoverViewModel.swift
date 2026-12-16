@@ -53,6 +53,7 @@ public struct ChatConversationTurn: Identifiable, Equatable, Sendable {
 public final class ChatPopoverViewModel {
     public typealias StreamHandler = @Sendable (BridgeCognitiveChatRequest) -> AsyncThrowingStream<BridgeCognitiveSSEEvent, Error>
     public typealias CancelHandler = @Sendable (String) async throws -> BridgeCognitiveCancelResponse
+    public typealias AgentTaskHandler = @Sendable (String) async throws -> String
     public typealias PhaseChangeHandler = @MainActor (ChatConversationPhase, CGFloat?) -> Void
     public typealias VoiceToggleHandler = @MainActor () async -> Void
     public typealias SpeakSentenceHandler = @MainActor (String) -> Void
@@ -61,6 +62,7 @@ public final class ChatPopoverViewModel {
     public private(set) var phase: ChatConversationPhase = .idle
     public private(set) var turns: [ChatConversationTurn] = []
     public var draftInput: String = ""
+    public var isActionModeEnabled: Bool = false
     public private(set) var errorBanner: String?
     public private(set) var permissionRecoveryURL: URL?
     public private(set) var isVoiceCapturing: Bool = false
@@ -97,6 +99,7 @@ public final class ChatPopoverViewModel {
 
     private let streamHandler: StreamHandler
     private let cancelHandler: CancelHandler
+    private let agentTaskHandler: AgentTaskHandler?
     private let onPhaseChanged: PhaseChangeHandler
     private let systemPromptProvider: @MainActor () -> String?
     private let onTurnsChanged: @MainActor ([ChatConversationTurn]) -> Void
@@ -114,6 +117,7 @@ public final class ChatPopoverViewModel {
         sessionId: String = "chat_\(UUID().uuidString.lowercased())",
         streamHandler: @escaping StreamHandler,
         cancelHandler: @escaping CancelHandler,
+        agentTaskHandler: AgentTaskHandler? = nil,
         onPhaseChanged: @escaping PhaseChangeHandler = { _, _ in },
         systemPromptProvider: @escaping @MainActor () -> String? = { nil },
         onTurnsChanged: @escaping @MainActor ([ChatConversationTurn]) -> Void = { _ in },
@@ -128,6 +132,7 @@ public final class ChatPopoverViewModel {
         self.sessionId = sessionId
         self.streamHandler = streamHandler
         self.cancelHandler = cancelHandler
+        self.agentTaskHandler = agentTaskHandler
         self.onPhaseChanged = onPhaseChanged
         self.systemPromptProvider = systemPromptProvider
         self.onTurnsChanged = onTurnsChanged
@@ -260,7 +265,58 @@ public final class ChatPopoverViewModel {
         return openURLHandler(url)
     }
 
-    /// Submits `draftInput` to `/v1/cognitive/chat`, streaming tokens incrementally and driving `think -> talk -> listen`.
+    /// Toggles Laptop Action Mode (`true` routes next message to safe Agent/Tools instead of plain chat).
+    public func toggleActionMode() {
+        isActionModeEnabled.toggle()
+    }
+
+    /// Detects explicit desktop action requests (`/do ...`, allowlisted app launches, folder searches, or URL opens).
+    public static func detectDesktopActionGoal(_ rawInput: String, forceActionMode: Bool) -> String? {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+
+        for prefix in ["/do ", "/act ", "/run "] {
+            if lower.hasPrefix(prefix) {
+                let goal = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return goal.isEmpty ? nil : goal
+            }
+        }
+        if forceActionMode {
+            return trimmed
+        }
+
+        let appNames = [
+            "calculator", "calendar", "finder", "mail", "notes",
+            "preview", "safari", "textedit", "visual studio code", "vscode", "xcode"
+        ]
+        for app in appNames {
+            if lower == "open \(app)" || lower == "launch \(app)" || lower == "start \(app)"
+                || lower == "open \(app) app" || lower == "open the \(app)" || lower == "open the \(app) app" {
+                return trimmed
+            }
+        }
+
+        if (lower.hasPrefix("open ") || lower.hasPrefix("visit ") || lower.hasPrefix("browse "))
+            && (lower.contains("https://") || lower.contains("http://") || lower.contains("google.com")
+                || lower.contains("github.com") || lower.contains("docs.python.org")
+                || lower.contains("developer.apple.com") || lower.contains("ollama.com")
+                || lower.contains("wikipedia.org") || lower.contains("stackoverflow.com")) {
+            return trimmed
+        }
+
+        let mentionsUserFolder = lower.contains("desktop") || lower.contains("documents") || lower.contains("downloads")
+        let hasFileVerb = lower.contains("find ") || lower.contains("search ") || lower.contains("list ")
+            || lower.contains("show ") || lower.contains("organize ") || lower.contains("move ")
+            || lower.contains("read ")
+        if mentionsUserFolder && hasFileVerb {
+            return trimmed
+        }
+
+        return nil
+    }
+
+    /// Submits `draftInput` either to the safe Desktop Agent (`/v1/agent/run`) or streaming Cognitive Chat.
     @discardableResult
     public func submitMessage() -> Task<Void, Never>? {
         let trimmed = draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -271,6 +327,40 @@ public final class ChatPopoverViewModel {
         draftInput = ""
         partialTranscript = ""
         errorBanner = nil
+
+        if let actionHandler = agentTaskHandler,
+           let actionGoal = Self.detectDesktopActionGoal(trimmed, forceActionMode: isActionModeEnabled) {
+            let userTurn = ChatConversationTurn(role: .user, content: trimmed)
+            let assistantTurnId = UUID()
+            let assistantPlaceholder = ChatConversationTurn(
+                id: assistantTurnId,
+                role: .assistant,
+                content: "Planning desktop action…",
+                isStreaming: true
+            )
+            turns.append(userTurn)
+            turns.append(assistantPlaceholder)
+            trimHistoryIfNeeded()
+
+            let requestId = "agent_\(UUID().uuidString.lowercased())"
+            activeRequestId = requestId
+            sentenceChunker.reset()
+            onInterruptSpeech?()
+            phase = .thinking
+            onPhaseChanged(.thinking, nil)
+
+            let task = Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.consumeAgentAction(
+                    goal: actionGoal,
+                    requestId: requestId,
+                    assistantTurnId: assistantTurnId,
+                    handler: actionHandler
+                )
+            }
+            activeStreamTask = task
+            return task
+        }
 
         let historyMessages = turns
             .filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -412,6 +502,47 @@ public final class ChatPopoverViewModel {
             if activeRequestId == requestId {
                 finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
                 errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            }
+        }
+    }
+
+    private func consumeAgentAction(
+        goal: String,
+        requestId: String,
+        assistantTurnId: UUID,
+        handler: AgentTaskHandler
+    ) async {
+        defer {
+            if activeRequestId == requestId {
+                activeRequestId = nil
+                activeStreamTask = nil
+                finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
+                if phase != .idle {
+                    phase = .listening
+                    onPhaseChanged(.listening, nil)
+                }
+            }
+        }
+
+        do {
+            let outcome = try await handler(goal)
+            if Task.isCancelled || activeRequestId != requestId {
+                finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: true)
+                return
+            }
+            if let index = turns.firstIndex(where: { $0.id == assistantTurnId }) {
+                turns[index].content = outcome
+            }
+            onSpeakSentence?(outcome)
+        } catch is CancellationError {
+            finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: true)
+        } catch {
+            if activeRequestId == requestId {
+                let message = Self.sanitizedErrorMessage(error.localizedDescription)
+                if let index = turns.firstIndex(where: { $0.id == assistantTurnId }) {
+                    turns[index].content = "Could not complete action: \(message)"
+                }
+                errorBanner = message
             }
         }
     }

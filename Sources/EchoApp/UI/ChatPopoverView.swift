@@ -287,7 +287,24 @@ public struct ChatPopoverView: View {
             .help("Toggle voice capture (⌥Space)")
             .accessibilityLabel(viewModel.isVoiceCapturing ? "Stop voice capture" : "Start voice capture")
 
-            TextField("Message ECHO…", text: $viewModel.draftInput)
+            Button {
+                viewModel.toggleActionMode()
+            } label: {
+                Image(systemName: viewModel.isActionModeEnabled ? "bolt.circle.fill" : "bolt.circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(viewModel.isActionModeEnabled ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.borderless)
+            .disabled(viewModel.isSending)
+            .help("Toggle Laptop Action Mode (run safe desktop/app tools with approval)")
+            .accessibilityLabel(viewModel.isActionModeEnabled ? "Disable Laptop Action Mode" : "Enable Laptop Action Mode")
+
+            TextField(
+                viewModel.isActionModeEnabled
+                    ? "Action mode: open app, search files, or open URL…"
+                    : "Message ECHO or ask to open apps/files…",
+                text: $viewModel.draftInput
+            )
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .focused($isComposerFocused)

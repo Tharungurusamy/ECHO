@@ -580,3 +580,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Verified Apple on-device Speech Recognition (`ON_DEVICE_STT: true`) and macOS `AVSpeechSynthesizer` voices (`180` installed voices) on host, surfacing an explicit offline voice caption in `SettingsView.swift`.
   - Serialized `AppDelegate.syncCognitiveConfigToSidecar` via `pendingCognitiveSyncTask` (`_ = await previousTask?.value`) so rapid sequential Settings changes cannot overtake one another over UDS.
 - **Consequences:** ECHO runs completely offline end-to-end across dual local LLMs (`qwen2.5:7b` fast / `qwen2.5:14b` reasoning), `BehaviourMLP v0.2.0`, hybrid RAG, 5-type SQLite memory, and on-device voice with zero cloud API keys required.
+
+---
+
+## ADR-076: Live Laptop Interaction Bridge (`ChatPopover` → `Agent` / `SecurityGate`, `2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** Live desktop usage revealed that `ChatPopoverViewModel` only invoked passive `/v1/cognitive/chat`, and production `serve_uds()` (`runtime.py`) booted `SecurityPolicyConfig()` with empty `allowed_roots` / `allowed_domains`, preventing local Ollama from interacting with real macOS files, apps, and URLs.
+- **Decision:**
+  - Added `SecurityPolicyConfig.default_desktop()` in `backend/echo_core/security/gate.py` (strictly scoping `~/Desktop`, `~/Documents`, `~/Downloads` + curated HTTPS developer/docs domains while keeping `/`, `~/.ssh`, `/etc`, `/System`, `/Library/Keychains`, symlinks, and SSRF IPs blocked) and wired it into production `serve_uds()` (`runtime.py`).
+  - Injected runtime allowlist hints (`resolved_roots`, `normalized_domains`, allowlisted macOS apps) and balanced JSON extraction into `Planner` (`planner.py`), and enriched `Reporter.build_report` (`reporter.py`) with concise step output summaries (matched filenames, opened apps/URLs, excerpts).
+  - Wired `agentTaskHandler` (`UDSClient.runAgentTask(..., timeout: 135.0)`), explicit ⚡ Action Mode toggle (`ChatPopoverView.swift`), `/do`/`/act`/`/run` prefixes, and user-direct desktop intent detection (`ChatPopoverViewModel.detectDesktopActionGoal`) cleanly through `AppDelegate.swift` + existing `ApprovalSheetWindowController`, leaving passive RAG/perceived text strictly isolated from tool triggers (`P3`).
+- **Consequences:** Users can ask ECHO directly via `⌘K` (or ⚡ Action Mode) to search/organize `Desktop`/`Documents`/`Downloads` files or open allowlisted apps (`Calculator`, `Safari`, `Notes`, `Finder`, `Xcode`, etc.) & HTTPS URLs with native `ApprovalSheet` gating, while protected paths (`~/.ssh/id_rsa`) remain rejected pre-execution.

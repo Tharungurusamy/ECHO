@@ -28,9 +28,34 @@ class Reporter:
         completed = sum(1 for step in task.steps if step.status is TaskStepStatus.COMPLETED)
 
         if task.status is TaskStatus.COMPLETED:
-            summary = (
+            base = (
                 f"Completed task '{task.goal}' ({completed}/{total} steps verified cleanly)."
             )
+            highlights: list[str] = []
+            for step in task.steps:
+                if step.status is not TaskStepStatus.COMPLETED or not isinstance(step.output, dict):
+                    continue
+                out = step.output
+                if step.tool_name == "fs.search":
+                    matches = out.get("matches") or []
+                    if matches:
+                        preview = ", ".join(str(m).rsplit("/", 1)[-1] for m in matches[:8])
+                        more = f" (+{len(matches) - 8} more)" if len(matches) > 8 else ""
+                        highlights.append(f"Found {len(matches)} file(s): {preview}{more}")
+                    else:
+                        highlights.append("Found 0 matching files.")
+                elif step.tool_name == "fs.read_excerpt" and out.get("excerpt"):
+                    highlights.append(str(out["excerpt"])[:400])
+                elif step.tool_name == "fs.organize" and out.get("moved"):
+                    highlights.append(f"Moved to {out.get('dest_path', '')}")
+                elif step.tool_name == "app.open" and out.get("app_name"):
+                    highlights.append(f"Opened {out['app_name']}")
+                elif step.tool_name == "browser.open_url" and out.get("url"):
+                    highlights.append(f"Opened {out['url']}")
+                elif step.tool_name == "rag.query":
+                    hits = out.get("hits") or []
+                    highlights.append(f"Found {len(hits)} indexed knowledge hit(s)")
+            summary = base if not highlights else f"{base}\n" + "\n".join(highlights)
         elif task.status is TaskStatus.CANCELLED:
             reason = redact_secrets(task.error_message) if task.error_message else "Cancelled."
             summary = (

@@ -105,6 +105,30 @@ class SecurityPolicyConfig:
             normalized.append(real)
         return tuple(normalized)
 
+    @classmethod
+    def default_desktop(cls, *, home: Path | None = None) -> SecurityPolicyConfig:
+        """Build default macOS user-folder & safe-domain allowlists for live sidecar runs."""
+        base_home = (home or Path.home()).expanduser().resolve()
+        candidate_dirs = (
+            base_home / "Desktop",
+            base_home / "Documents",
+            base_home / "Downloads",
+        )
+        roots = tuple(path for path in candidate_dirs if path.is_dir())
+        return cls(
+            allowed_roots=roots,
+            allowed_domains=(
+                "docs.python.org",
+                "developer.apple.com",
+                "github.com",
+                "google.com",
+                "ollama.com",
+                "wikipedia.org",
+                "stackoverflow.com",
+            ),
+            allow_localhost=False,
+        )
+
     def normalized_domains(self) -> tuple[str, ...]:
         domains: list[str] = []
         for domain in self.allowed_domains:

@@ -55,6 +55,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let chatPopoverActivationHandler: ((NSPanel) -> Void)?
     private let chatStreamHandler: ChatPopoverViewModel.StreamHandler?
     private let chatCancelHandler: ChatPopoverViewModel.CancelHandler?
+    private let chatAgentTaskHandler: ChatPopoverViewModel.AgentTaskHandler?
     private let approvalSubmitHandler: ApprovalSheetViewModel.SubmitApprovalHandler?
     private let opensChatPopoverOnTap: Bool
     private let installPopoverEventMonitors: Bool
@@ -98,6 +99,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         chatPopoverActivationHandler: ((NSPanel) -> Void)? = nil,
         chatStreamHandler: ChatPopoverViewModel.StreamHandler? = nil,
         chatCancelHandler: ChatPopoverViewModel.CancelHandler? = nil,
+        chatAgentTaskHandler: ChatPopoverViewModel.AgentTaskHandler? = nil,
         opensChatPopoverOnTap: Bool = true,
         installPopoverEventMonitors: Bool = true,
         activationPolicyApplier: (@MainActor (NSApplication.ActivationPolicy) -> Void)? = nil,
@@ -257,6 +259,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.chatPopoverActivationHandler = chatPopoverActivationHandler
         self.chatStreamHandler = chatStreamHandler
         self.chatCancelHandler = chatCancelHandler
+        self.chatAgentTaskHandler = chatAgentTaskHandler
         self.approvalSubmitHandler = approvalSubmitHandler
         self.opensChatPopoverOnTap = opensChatPopoverOnTap
         self.installPopoverEventMonitors = installPopoverEventMonitors
@@ -1836,6 +1839,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let resolvedStream = chatStreamHandler ?? fallbackStreamHandler
         let resolvedCancel = chatCancelHandler ?? fallbackCancelHandler
+        let resolvedAgentTask: ChatPopoverViewModel.AgentTaskHandler = chatAgentTaskHandler ?? { goal in
+            let task = try await client.runAgentTask(
+                BridgeAgentRunRequest(goal: goal, waitForCompletion: true),
+                timeout: 135.0
+            )
+            if let summary = task.resultSummary, !summary.isEmpty {
+                return summary
+            }
+            if let errorMsg = task.errorMessage, !errorMsg.isEmpty {
+                return "Action \(task.status): \(errorMsg)"
+            }
+            return "Action \(task.status): \(task.goal)"
+        }
         let resolvedActivation: (NSPanel) -> Void
         if let chatPopoverActivationHandler {
             resolvedActivation = chatPopoverActivationHandler
@@ -1854,6 +1870,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     initialTurns: initialTurns,
                     streamHandler: resolvedStream,
                     cancelHandler: resolvedCancel,
+                    agentTaskHandler: resolvedAgentTask,
                     onPhaseChanged: { [weak self] phase, intensity in
                         self?.syncBehaviorToChatPhase(phase, talkIntensity: intensity)
                     },

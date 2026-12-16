@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier (`qwen2.5:7b` / `qwen2.5:14b`, `ADR-073`/`ADR-075`) + `BehaviourMLP v0.2.0` (`ADR-074`)** — 100% offline LLM chat, reasoning, distillation, RAG, memory, and Apple on-device voice (`180` system voices), **`240/240` Swift tests across `58` suites in `26.920s` sequential `--no-parallel`**, `0` Swift warnings, **`113/113` `pytest` in `13.06s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-076`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, and `ChatPopover` ⚡ / `/do` desktop agent execution (`Desktop`/`Documents`/`Downloads` + allowlisted macOS apps + `ApprovalSheet`), **`242/242` Swift tests across `59` suites in `26.562s` sequential `--no-parallel`**, `0` Swift warnings, **`115/115` `pytest` in `13.23s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0: Live Laptop Interaction Bridge (`ADR-076`)
+- **Goal:** Connect `ChatPopover` (`⌘K` + ⚡ Action Mode) to `POST /v1/agent/run` with production macOS allowlists (`Desktop`, `Documents`, `Downloads`, allowlisted apps & HTTPS domains) so local Ollama can safely interact with the laptop (`ADR-076`).
+- **Files Created:** `backend/tests/test_laptop_interaction_wiring.py`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`.
+- **Files Modified:** `backend/echo_core/security/gate.py`, `backend/echo_core/server/runtime.py`, `backend/echo_core/agents/{planner.py,reporter.py}`, `Sources/EchoApp/UI/{ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Documentation/*`, `docs/*` + `ADR-076`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`242/242` Swift tests across `59` suites in `26.562s`**, `0` Swift warnings, Ruff `All checks passed!`, **`115/115` `pytest` in `13.23s`**, `Build of product 'EchoApp' complete! (5.00s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` verified real `fs.search` on `$HOME/Desktop` and pre-execution rejection of `~/.ssh/id_rsa`.
 
 ### 2026-12-16 — Post-v1.0 Stage 3: `qwen2.5:14b` Reasoning, On-Device Voice & FIFO Sync (`ADR-075`)
 - **Goal:** Upgrade local reasoning tier to `qwen2.5:14b` (`9.0 GB`), verify offline on-device Apple Speech/TTS voice readiness, and fix FIFO cognitive sync ordering in `AppDelegate` (`ADR-075`).

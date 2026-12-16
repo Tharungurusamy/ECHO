@@ -154,12 +154,22 @@ class Planner:
     ) -> str:
         assert self.router is not None
         tool_catalog = [spec.to_descriptor() for spec in candidates]
+        roots_text = ", ".join(str(p) for p in self.security_gate.policy.resolved_roots()) or "none"
+        domains_text = (
+            ", ".join(self.security_gate.policy.normalized_domains()) or "none"
+        )
         system_directive = (
             "You are ECHO's deterministic task planner. Return STRICT JSON ONLY matching:\n"
             '{"rationale": "<short string>", "steps": [{"title": "<short imperative>", '
             '"tool_name": "<exact registered tool name>", "tool_args": {<exact schema args>}, '
             '"expected_output_keys": []}]}\n'
-            f"Do not exceed {self.max_steps} steps. Only call tools from this catalog:\n"
+            f"Do not exceed {self.max_steps} steps.\n"
+            f"Runtime allowlists:\n"
+            f"- Allowed file roots (always pass exact paths): {roots_text}\n"
+            "- Allowed apps for `app.open`: Calculator, Calendar, Finder, Mail, Notes, "
+            "Preview, Safari, TextEdit, Visual Studio Code, Xcode\n"
+            f"- Allowed HTTPS domains for `browser.open_url`: {domains_text}\n"
+            f"Only call tools from this catalog:\n"
             f"{json.dumps(tool_catalog, ensure_ascii=False)}"
         )
         config = LLMRequestConfig(
@@ -177,8 +187,39 @@ class Planner:
                 chunks.append(chunk.delta_text)
         return "".join(chunks).strip()
 
-    def _parse_llm_plan(self, raw_text: str) -> tuple[list[PlannedStep], str]:
+    @staticmethod
+    def _extract_json_object(raw_text: str) -> str:
         cleaned = _JSON_FENCE_RE.sub("", raw_text.strip()).strip()
+        if cleaned.startswith("{") and cleaned.endswith("}"):
+            return cleaned
+        start = cleaned.find("{")
+        if start == -1:
+            return cleaned
+        depth = 0
+        in_string = False
+        escaped = False
+        for idx in range(start, len(cleaned)):
+            ch = cleaned[idx]
+            if escaped:
+                escaped = False
+                continue
+            if ch == "\\" and in_string:
+                escaped = True
+                continue
+            if ch == '"':
+                in_string = not in_string
+                continue
+            if not in_string:
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return cleaned[start : idx + 1]
+        return cleaned
+
+    def _parse_llm_plan(self, raw_text: str) -> tuple[list[PlannedStep], str]:
+        cleaned = self._extract_json_object(raw_text)
         try:
             payload = json.loads(cleaned)
         except json.JSONDecodeError as exc:
