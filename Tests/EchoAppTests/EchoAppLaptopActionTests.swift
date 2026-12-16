@@ -28,6 +28,25 @@ struct EchoAppLaptopActionTests {
             ChatPopoverViewModel.detectDesktopActionGoal("Explain Swift actors", forceActionMode: true)
                 == "Explain Swift actors"
         )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal("open whatsap", forceActionMode: false)
+                == "open whatsap"
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal("open chrome please", forceActionMode: false)
+                == "open chrome"
+        )
+        let recentWhatsAppTurn = ChatConversationTurn(
+            role: .assistant,
+            content: "Would you like me to open WhatsApp?"
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal(
+                "open it",
+                forceActionMode: false,
+                recentTurns: [recentWhatsAppTurn]
+            ) == "open whatsapp"
+        )
     }
 
     @Test("ChatPopoverViewModel routes laptop action through agentTaskHandler instead of passive chat")
@@ -67,6 +86,7 @@ struct EchoAppLaptopActionTests {
         #expect(capture.streamed.isEmpty)
         #expect(capture.goals == ["open Calculator"])
         #expect(vm.turns.count == 2)
+        #expect(vm.turns.last?.isActionTurn == true)
         #expect(vm.turns.last?.content.contains("Opened Calculator") == true)
         #expect(vm.phase == .listening)
     }

@@ -2,7 +2,7 @@
 
 > **Operating Policy:** Single-Agent Operating Policy (`ECHO Principal Agent` / `echo_principal_engineer`; zero second agent, zero parallel/background coding agents, zero Swarm).  
 > **Source of Truth Priority:** `(1) Actual repository state -> (2) Verified tests & build results -> (3) Approved architecture decisions -> (4) Verified milestone reports -> (5) Session records & discussion summaries`.  
-> **Last Verified Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-077`)** — `ChatPopover` ⚡ / `/do` desktop agent execution (`Desktop`/`Documents`/`Downloads`, allowlisted macOS apps, `.modalPanel` `ApprovalSheet`), natural chat/TTS phrasing, live `qwen2.5:7b` / `14b`, on-device Apple voice, and `BehaviourMLP v0.2.0` · **`244/244` Swift tests (`59` suites in `26.499s` sequential `--no-parallel`, `0` warnings)** · **`116/116` `pytest` (`12.92s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
+> **Last Verified Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-078`)** — Remodeled `ChatPopover` (`380x460`, quick chips, Chat/`⚡ Action` toggle, `isActionTurn` progress badges), 38-app safe allowlist + typo/follow-up routing (`Desktop`/`Documents`/`Downloads`, `.modalPanel` `ApprovalSheet`), live `qwen2.5:7b` / `14b`, on-device Apple voice, and `BehaviourMLP v0.2.0` · **`244/244` Swift tests (`59` suites in `27.321s` sequential `--no-parallel`, `0` warnings)** · **`117/117` `pytest` (`12.94s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
 
 ---
 
@@ -13,7 +13,7 @@
 | [`PROJECT_MASTER.md`](PROJECT_MASTER.md) | Authoritative overview, baseline metrics, target architecture index, and governance rules. |
 | [`ROADMAP.md`](ROADMAP.md) | 16-phase / 64-milestone dependency roadmap (`PHASE-A`–`PHASE-P`) and completion statuses. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Dual-runtime (`Echo.app` Swift 6 + `echo_core` Python 3.12) modules, IPC, and storage boundaries. |
-| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-077`). |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-078`). |
 | [`CHANGELOG.md`](CHANGELOG.md) | Verified milestone changelog recording only tested and inspected implementations. |
 | [`BUG_TRACKER.md`](BUG_TRACKER.md) | Observed defects, root causes, regressions, and verified resolutions. |
 | [`TEST_HISTORY.md`](TEST_HISTORY.md) | Chronological build, Swift Testing, Ruff, pytest, codesign, and live smoke verification history. |

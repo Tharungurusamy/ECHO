@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-077`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, natural chat/TTS phrasing, and `ChatPopover` ⚡ / `/do` desktop agent execution (`Desktop`/`Documents`/`Downloads` + allowlisted macOS apps + `.modalPanel` `ApprovalSheet`), **`244/244` Swift tests across `59` suites in `26.499s` sequential `--no-parallel`**, `0` Swift warnings, **`116/116` `pytest` in `12.92s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-078`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, remodeled `ChatPopover` (`380x460`, quick chips, Chat/`⚡ Action` toggle, `isActionTurn` progress badges), 38-app safe allowlist + typo/follow-up resolution (`Desktop`/`Documents`/`Downloads` + `.modalPanel` `ApprovalSheet`), **`244/244` Swift tests across `59` suites in `27.321s` sequential `--no-parallel`**, `0` Swift warnings, **`117/117` `pytest` in `12.94s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0: Chat Popover Remodel & Smart App Allowlist (`ADR-078`)
+- **Goal:** Remodel `ChatPopoverView` (`380x460` card, Chat/`⚡ Action On` mode toggle, 2x2 starter chips, animated `isActionTurn` bubbles, pill composer) and resolve `"open whatsap"` / `"open it"` cleanly with 38 safe consumer Mac apps while blocking shell utilities (`ADR-078`).
+- **Files Modified:** `backend/echo_core/tools/builtin.py`, `backend/echo_core/agents/planner.py`, `backend/tests/test_laptop_interaction_wiring.py`, `Sources/EchoApp/UI/{ChatPopoverView.swift,ChatPopoverViewModel.swift,ChatPopoverController.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-078`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`244/244` Swift tests across `59` suites in `27.321s`**, `0` Swift warnings, Ruff `All checks passed!`, **`117/117` `pytest` in `12.94s`**, `Build of product 'EchoApp' complete! (5.08s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` (`PID 76922`, `ok ollama_local ready`).
 
 ### 2026-12-16 — Post-v1.0: Conversational UX Polish, Dotfile Filtering & Approval Layering (`ADR-077`)
 - **Goal:** Eliminate stiff/robotic chat & TTS phrasing, strip raw verification log prefixes from desktop agent chat output, skip `.DS_Store`/`.localized` dotfile clutter in `fs.search`, raise `ApprovalSheet` above `ChatFloatingPanel` (`.modalPanel`), and skip spurious `/v1/cognitive/chat/cancel` calls for `"agent_"` tasks (`ADR-077`).

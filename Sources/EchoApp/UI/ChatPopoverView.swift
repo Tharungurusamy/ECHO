@@ -1,11 +1,18 @@
 import EchoBridge
 import SwiftUI
 
-/// Compact, floating native SwiftUI conversation card anchored beside ECHO (`PHASE-G G4`).
+/// Compact, floating native SwiftUI conversation & desktop-action card anchored beside ECHO (`PHASE-G G4` / `ADR-078`).
 public struct ChatPopoverView: View {
     @Bindable private var viewModel: ChatPopoverViewModel
     private let onDismiss: () -> Void
     @FocusState private var isComposerFocused: Bool
+
+    private static let starterPrompts: [(icon: String, label: String, prompt: String)] = [
+        ("message.fill", "Open WhatsApp", "open WhatsApp"),
+        ("plus.slash.minus", "Open Calculator", "open Calculator"),
+        ("folder.fill", "Desktop Files", "find files on Desktop"),
+        ("arrow.down.circle.fill", "Downloads", "list files in Downloads"),
+    ]
 
     public init(
         viewModel: ChatPopoverViewModel,
@@ -20,7 +27,7 @@ public struct ChatPopoverView: View {
             headerBar
 
             Divider()
-                .opacity(0.45)
+                .opacity(0.35)
 
             transcriptArea
 
@@ -38,22 +45,22 @@ public struct ChatPopoverView: View {
                         .lineLimit(2)
                     Spacer()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color.blue.opacity(0.08))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.blue.opacity(0.10))
             }
 
             Divider()
-                .opacity(0.45)
+                .opacity(0.35)
 
             composerBar
         }
-        .frame(width: 356, height: 416)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(width: 380, height: 460)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
         )
         .onAppear {
             viewModel.openPopover()
@@ -71,25 +78,53 @@ public struct ChatPopoverView: View {
             Circle()
                 .fill(phaseTintColor)
                 .frame(width: 8, height: 8)
+                .shadow(color: phaseTintColor.opacity(0.45), radius: 3)
 
             Text("ECHO")
-                .font(.headline.weight(.semibold))
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
 
             Text(viewModel.statusLabel)
-                .font(.caption.weight(.medium))
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 7)
-                .padding(.vertical, 2)
+                .padding(.vertical, 2.5)
                 .background(phaseTintColor.opacity(0.14), in: Capsule())
 
             Spacer()
+
+            Button {
+                viewModel.toggleActionMode()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: viewModel.isActionModeEnabled ? "bolt.fill" : "bolt")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(viewModel.isActionModeEnabled ? "Action On" : "Chat")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(viewModel.isActionModeEnabled ? Color.white : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    viewModel.isActionModeEnabled
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(Color.primary.opacity(0.07)),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isSending)
+            .help("Toggle Laptop Action Mode (run safe desktop/app tools with approval)")
+            .accessibilityLabel(viewModel.isActionModeEnabled ? "Disable Laptop Action Mode" : "Enable Laptop Action Mode")
 
             if !viewModel.turns.isEmpty && !viewModel.isSending {
                 Button {
                     viewModel.clearConversation()
                 } label: {
                     Image(systemName: "trash")
-                        .font(.caption)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help("Clear conversation")
@@ -109,7 +144,7 @@ public struct ChatPopoverView: View {
             .accessibilityLabel("Close conversation")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
     }
 
     private var transcriptArea: some View {
@@ -128,8 +163,8 @@ public struct ChatPopoverView: View {
                         .frame(height: 1)
                         .id("chat-bottom-anchor")
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
             .onChange(of: viewModel.turns.count) { _, _ in
                 scrollToBottom(proxy: proxy)
@@ -141,38 +176,105 @@ public struct ChatPopoverView: View {
     }
 
     private var emptyPromptState: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Ask ECHO anything…")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-            Text("Press Return to send, Esc to close, or click ECHO anytime.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Hey, what can I help with?")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                Text("Ask me anything, or trigger safe Mac actions below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(
+                Color.primary.opacity(0.05),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.75)
+            )
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(Self.starterPrompts, id: \.prompt) { item in
+                    Button {
+                        _ = viewModel.submitQuickPrompt(item.prompt)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.icon)
+                                .font(.caption)
+                                .foregroundStyle(Color.accentColor)
+                            Text(item.label)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Label("⌘K toggle", systemImage: "command")
+                Label("⌥Space voice", systemImage: "mic")
+                Label("Esc close", systemImage: "escape")
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .padding(.top, 2)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     @ViewBuilder
     private func turnBubble(_ turn: ChatConversationTurn) -> some View {
         HStack {
             if turn.role == .user {
-                Spacer(minLength: 36)
+                Spacer(minLength: 42)
             }
 
-            VStack(alignment: turn.role == .user ? .trailing : .leading, spacing: 4) {
-                if turn.content.isEmpty && turn.isStreaming {
+            VStack(alignment: turn.role == .user ? .trailing : .leading, spacing: 5) {
+                if turn.role == .assistant && turn.isActionTurn {
                     HStack(spacing: 5) {
+                        if turn.isStreaming {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        Text(turn.isStreaming ? "Running desktop action…" : "Desktop Action")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(turn.isStreaming ? Color.secondary : Color.accentColor)
+                    }
+                }
+
+                if turn.content.isEmpty && turn.isStreaming && !turn.isActionTurn {
+                    HStack(spacing: 6) {
                         ProgressView()
                             .controlSize(.mini)
                         Text("Thinking…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                } else {
+                } else if !turn.content.isEmpty {
                     Text(turn.content)
-                        .font(.callout)
+                        .font(.system(size: 13))
                         .foregroundStyle(turn.role == .user ? Color.white : Color.primary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -188,13 +290,26 @@ public struct ChatPopoverView: View {
                     citationStrip(for: turn.citations)
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .background(
                 turn.role == .user
                     ? AnyShapeStyle(Color.accentColor)
-                    : AnyShapeStyle(Color.primary.opacity(0.08)),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    : AnyShapeStyle(
+                        turn.isActionTurn
+                            ? Color.accentColor.opacity(0.08)
+                            : Color.primary.opacity(0.07)
+                    ),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        turn.role == .user
+                            ? Color.clear
+                            : (turn.isActionTurn ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.08)),
+                        lineWidth: 0.75
+                    )
             )
 
             if turn.role == .assistant {
@@ -279,41 +394,36 @@ public struct ChatPopoverView: View {
                 Task { await viewModel.toggleVoiceCapture() }
             } label: {
                 Image(systemName: viewModel.isVoiceCapturing ? "mic.fill" : "mic")
-                    .font(.system(size: 16))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(viewModel.isVoiceCapturing ? Color.red : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        viewModel.isVoiceCapturing
+                            ? Color.red.opacity(0.14)
+                            : Color.primary.opacity(0.05),
+                        in: Circle()
+                    )
             }
             .buttonStyle(.borderless)
             .disabled(viewModel.isSending)
             .help("Toggle voice capture (⌥Space)")
             .accessibilityLabel(viewModel.isVoiceCapturing ? "Stop voice capture" : "Start voice capture")
 
-            Button {
-                viewModel.toggleActionMode()
-            } label: {
-                Image(systemName: viewModel.isActionModeEnabled ? "bolt.circle.fill" : "bolt.circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(viewModel.isActionModeEnabled ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.isSending)
-            .help("Toggle Laptop Action Mode (run safe desktop/app tools with approval)")
-            .accessibilityLabel(viewModel.isActionModeEnabled ? "Disable Laptop Action Mode" : "Enable Laptop Action Mode")
-
             TextField(
                 viewModel.isActionModeEnabled
-                    ? "Action mode: open app, search files, or open URL…"
-                    : "Message ECHO or ask to open apps/files…",
+                    ? "Action mode: open app, find files, open URL…"
+                    : "Message ECHO, or say \"open WhatsApp\"…",
                 text: $viewModel.draftInput
             )
-                .textFieldStyle(.plain)
-                .font(.callout)
-                .focused($isComposerFocused)
-                .disabled(viewModel.isSending)
-                .onSubmit {
-                    if viewModel.canSubmit {
-                        viewModel.submitMessage()
-                    }
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .focused($isComposerFocused)
+            .disabled(viewModel.isSending)
+            .onSubmit {
+                if viewModel.canSubmit {
+                    viewModel.submitMessage()
                 }
+            }
 
             if viewModel.isSending {
                 Button("Stop") {
@@ -329,13 +439,27 @@ public struct ChatPopoverView: View {
                     viewModel.submitMessage()
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 20))
+                        .font(.system(size: 22))
+                        .foregroundStyle(viewModel.canSubmit ? Color.accentColor : Color.secondary.opacity(0.45))
                 }
                 .buttonStyle(.borderless)
                 .disabled(!viewModel.canSubmit)
                 .accessibilityLabel("Send message")
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            Color.primary.opacity(0.055),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    viewModel.isActionModeEnabled ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                    lineWidth: 1
+                )
+        )
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }

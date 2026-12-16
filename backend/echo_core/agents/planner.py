@@ -11,10 +11,15 @@ from typing import Any
 from echo_core.cognitive.router import ModelTierRouter
 from echo_core.cognitive.types import ChatMessage, ChatRole, LLMRequestConfig, ModelTier
 from echo_core.security.gate import SecurityGate, SecurityGateError
+from echo_core.tools.builtin import DEFAULT_ALLOWED_APPS, resolve_allowed_app_name
 from echo_core.tools.registry import ToolRegistry, ToolRegistryError, ToolSpec
 from echo_core.tools.types import RiskTier
 
 _JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+_DIRECT_OPEN_APP_RE = re.compile(
+    r"^(?:please\s+|can you\s+)?(?:open|launch|start)\s+(?:the\s+)?(.+?)(?:\s+please)?[.!]?$",
+    re.IGNORECASE,
+)
 
 
 class PlannerError(RuntimeError):
@@ -115,6 +120,27 @@ class Planner:
                 used_llm=False,
             )
 
+        if self.registry.contains("app.open") and (
+            max_risk_tier is None or RiskTier.DESTRUCTIVE_EXTERNAL <= max_risk_tier
+        ):
+            direct_app = self._match_direct_allowed_app(cleaned_goal)
+            if direct_app is not None:
+                direct_steps = self._validate_steps(
+                    [
+                        PlannedStep(
+                            title=f"Open {direct_app}",
+                            tool_name="app.open",
+                            tool_args={"app_name": direct_app},
+                        )
+                    ]
+                )
+                return TaskPlan(
+                    goal=cleaned_goal,
+                    steps=direct_steps,
+                    rationale=f"Direct allowlisted app launch: {direct_app}.",
+                    used_llm=False,
+                )
+
         if self.router is None:
             raise PlannerError(
                 "planner_unconfigured",
@@ -158,6 +184,7 @@ class Planner:
         domains_text = (
             ", ".join(self.security_gate.policy.normalized_domains()) or "none"
         )
+        apps_text = ", ".join(sorted(DEFAULT_ALLOWED_APPS))
         system_directive = (
             "You are ECHO's deterministic task planner. Return STRICT JSON ONLY matching:\n"
             '{"rationale": "<short string>", "steps": [{"title": "<short imperative>", '
@@ -166,8 +193,7 @@ class Planner:
             f"Do not exceed {self.max_steps} steps.\n"
             f"Runtime allowlists:\n"
             f"- Allowed file roots (always pass exact paths): {roots_text}\n"
-            "- Allowed apps for `app.open`: Calculator, Calendar, Finder, Mail, Notes, "
-            "Preview, Safari, TextEdit, Visual Studio Code, Xcode\n"
+            f"- Allowed apps for `app.open`: {apps_text}\n"
             f"- Allowed HTTPS domains for `browser.open_url`: {domains_text}\n"
             f"Only call tools from this catalog:\n"
             f"{json.dumps(tool_catalog, ensure_ascii=False)}"
@@ -186,6 +212,19 @@ class Planner:
             if chunk.delta_text:
                 chunks.append(chunk.delta_text)
         return "".join(chunks).strip()
+
+    @staticmethod
+    def _match_direct_allowed_app(goal: str) -> str | None:
+        match = _DIRECT_OPEN_APP_RE.match(goal.strip())
+        if match is None:
+            return None
+        candidate = match.group(1).strip()
+        if not candidate or any(
+            sep in candidate.lower() for sep in (" and ", ",", " then ", " with ")
+        ):
+            return None
+        normalized_apps = {name.lower(): name for name in DEFAULT_ALLOWED_APPS}
+        return resolve_allowed_app_name(candidate, normalized_apps)
 
     @staticmethod
     def _extract_json_object(raw_text: str) -> str:

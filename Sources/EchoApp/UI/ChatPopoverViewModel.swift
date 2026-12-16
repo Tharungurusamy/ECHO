@@ -26,6 +26,7 @@ public struct ChatConversationTurn: Identifiable, Equatable, Sendable {
     public let timestamp: Date
     public var isStreaming: Bool
     public var isCancelled: Bool
+    public var isActionTurn: Bool
     public var citations: [BridgeRagCitation]
 
     public init(
@@ -35,6 +36,7 @@ public struct ChatConversationTurn: Identifiable, Equatable, Sendable {
         timestamp: Date = Date(),
         isStreaming: Bool = false,
         isCancelled: Bool = false,
+        isActionTurn: Bool = false,
         citations: [BridgeRagCitation] = []
     ) {
         self.id = id
@@ -43,6 +45,7 @@ public struct ChatConversationTurn: Identifiable, Equatable, Sendable {
         self.timestamp = timestamp
         self.isStreaming = isStreaming
         self.isCancelled = isCancelled
+        self.isActionTurn = isActionTurn
         self.citations = citations
     }
 }
@@ -270,8 +273,20 @@ public final class ChatPopoverViewModel {
         isActionModeEnabled.toggle()
     }
 
-    /// Detects explicit desktop action requests (`/do ...`, allowlisted app launches, folder searches, or URL opens).
-    public static func detectDesktopActionGoal(_ rawInput: String, forceActionMode: Bool) -> String? {
+    /// Populates and submits a quick starter chip or suggested prompt cleanly.
+    @discardableResult
+    public func submitQuickPrompt(_ prompt: String) -> Task<Void, Never>? {
+        guard !isSending else { return nil }
+        draftInput = prompt
+        return submitMessage()
+    }
+
+    /// Detects explicit desktop action requests (`/do ...`, allowlisted app launches, follow-up `open it`, folder searches, or URL opens).
+    public static func detectDesktopActionGoal(
+        _ rawInput: String,
+        forceActionMode: Bool,
+        recentTurns: [ChatConversationTurn] = []
+    ) -> String? {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let lower = trimmed.lowercased()
@@ -287,21 +302,57 @@ public final class ChatPopoverViewModel {
         }
 
         let appNames = [
-            "calculator", "calendar", "finder", "mail", "notes",
-            "preview", "safari", "textedit", "visual studio code", "vscode", "xcode"
+            "app store", "appstore", "books", "calculator", "calendar", "chatgpt",
+            "chrome", "claude", "clock", "contacts", "discord", "facetime",
+            "finder", "google chrome", "imessage", "keynote", "mail", "maps",
+            "messages", "music", "notes", "numbers", "ollama", "pages", "photos",
+            "podcasts", "preview", "quicktime player", "quicktime", "reminders",
+            "safari", "settings", "shortcuts", "slack", "spotify",
+            "system preferences", "system settings", "textedit",
+            "visual studio code", "voice memos", "vscode", "vs code", "weather",
+            "whatsapp", "whatsap", "whats app", "xcode", "zoom",
         ]
+
+        var originalCommand = trimmed
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!? "))
+        var normalizedCommand = originalCommand.lowercased()
+        for politePrefix in ["can you please ", "could you please ", "can you ", "could you ", "please "] {
+            if normalizedCommand.hasPrefix(politePrefix) {
+                originalCommand = String(originalCommand.dropFirst(politePrefix.count))
+                normalizedCommand = originalCommand.lowercased()
+                break
+            }
+        }
+        if normalizedCommand.hasSuffix(" please") {
+            originalCommand = String(originalCommand.dropLast(" please".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            normalizedCommand = originalCommand.lowercased()
+        }
+
         for app in appNames {
-            if lower == "open \(app)" || lower == "launch \(app)" || lower == "start \(app)"
-                || lower == "open \(app) app" || lower == "open the \(app)" || lower == "open the \(app) app" {
-                return trimmed
+            if normalizedCommand == "open \(app)" || normalizedCommand == "launch \(app)"
+                || normalizedCommand == "start \(app)" || normalizedCommand == "open \(app) app"
+                || normalizedCommand == "open the \(app)" || normalizedCommand == "open the \(app) app" {
+                return originalCommand
             }
         }
 
-        if (lower.hasPrefix("open ") || lower.hasPrefix("visit ") || lower.hasPrefix("browse "))
-            && (lower.contains("https://") || lower.contains("http://") || lower.contains("google.com")
-                || lower.contains("github.com") || lower.contains("docs.python.org")
-                || lower.contains("developer.apple.com") || lower.contains("ollama.com")
-                || lower.contains("wikipedia.org") || lower.contains("stackoverflow.com")) {
+        if ["open it", "launch it", "start it", "open that", "yes open it", "please open it"].contains(normalizedCommand) {
+            let rankedApps = appNames.sorted { $0.count > $1.count }
+            for previous in recentTurns.reversed() {
+                let candidateText = previous.content.lowercased()
+                if let matchedApp = rankedApps.first(where: { candidateText.contains($0) }) {
+                    return "open \(matchedApp)"
+                }
+            }
+        }
+
+        if (normalizedCommand.hasPrefix("open ") || normalizedCommand.hasPrefix("visit ") || normalizedCommand.hasPrefix("browse "))
+            && (normalizedCommand.contains("https://") || normalizedCommand.contains("http://")
+                || normalizedCommand.contains("google.com") || normalizedCommand.contains("github.com")
+                || normalizedCommand.contains("docs.python.org") || normalizedCommand.contains("developer.apple.com")
+                || normalizedCommand.contains("ollama.com") || normalizedCommand.contains("wikipedia.org")
+                || normalizedCommand.contains("stackoverflow.com")) {
             return trimmed
         }
 
@@ -329,14 +380,19 @@ public final class ChatPopoverViewModel {
         errorBanner = nil
 
         if let actionHandler = agentTaskHandler,
-           let actionGoal = Self.detectDesktopActionGoal(trimmed, forceActionMode: isActionModeEnabled) {
+           let actionGoal = Self.detectDesktopActionGoal(
+               trimmed,
+               forceActionMode: isActionModeEnabled,
+               recentTurns: turns
+           ) {
             let userTurn = ChatConversationTurn(role: .user, content: trimmed)
             let assistantTurnId = UUID()
             let assistantPlaceholder = ChatConversationTurn(
                 id: assistantTurnId,
                 role: .assistant,
-                content: "Working on it…",
-                isStreaming: true
+                content: "",
+                isStreaming: true,
+                isActionTurn: true
             )
             turns.append(userTurn)
             turns.append(assistantPlaceholder)

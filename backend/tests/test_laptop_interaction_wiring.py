@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
 
-from echo_core.agents.planner import Planner
+from echo_core.agents.planner import Planner, PlannerError
 from echo_core.agents.reporter import Reporter
 from echo_core.agents.types import TaskRecord, TaskStatus, TaskStepRecord, TaskStepStatus
 from echo_core.security.gate import PathContainmentError, SecurityGate, SecurityPolicyConfig
@@ -125,3 +126,20 @@ def test_fs_search_skips_macos_hidden_dotfiles_unless_explicitly_requested(tmp_p
     dotfile_call = registry.validate_call("fs.search", {"root": str(desktop), "pattern": ".*"})
     dotfile_res = fs_search.handler(dotfile_call.validated_input)
     assert sorted(Path(p).name for p in dotfile_res.matches) == [".DS_Store", ".localized"]
+
+
+def test_planner_resolves_app_typo_directly_and_blocks_terminal(tmp_path: Path) -> None:
+    gate = SecurityGate(policy=SecurityPolicyConfig.default_desktop(home=tmp_path))
+    registry = ToolRegistry()
+    register_builtin_tools(registry=registry, security_gate=gate)
+
+    planner = Planner(registry=registry, security_gate=gate)
+    plan = asyncio.run(planner.build_plan("open whatsap"))
+    assert len(plan.steps) == 1
+    assert plan.steps[0].tool_name == "app.open"
+    assert plan.steps[0].tool_args["app_name"] == "WhatsApp"
+
+    # Terminal stays excluded from direct app resolution (fails before any router call).
+    with pytest.raises(PlannerError, match="Cognitive router is unavailable") as exc_info:
+        asyncio.run(planner.build_plan("open Terminal"))
+    assert exc_info.value.code == "planner_unconfigured"

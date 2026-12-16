@@ -10,7 +10,7 @@ private final class ChatFloatingPanel: NSPanel {
 /// Lazily instantiates, anchors, repositions, and tears down ECHO's floating conversation popover (`G4`).
 @MainActor
 public final class ChatPopoverController: NSObject, NSWindowDelegate {
-    public static let defaultPopoverSize = CGSize(width: 356, height: 416)
+    public static let defaultPopoverSize = CGSize(width: 380, height: 460)
 
     public private(set) var panel: NSPanel?
     public private(set) var activeViewModel: ChatPopoverViewModel?

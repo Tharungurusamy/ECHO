@@ -606,3 +606,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Added `nonisolated static func formatHumanAgentOutcome(_ task: BridgeAgentTaskResponse)` in `AppDelegate.swift` to strip raw verification log prefixes from chat/TTS output while preserving `Reporter.build_report` internals, and updated `_handle_fs_search` (`builtin.py`) to skip leading `.` metadata dotfiles unless `args.pattern.startswith(".")`.
   - Elevated `ApprovalSheetWindowController` window level to `.modalPanel` above `ChatFloatingPanel` and skipped `/v1/cognitive/chat/cancel` calls for `"agent_"` request IDs in `ChatPopoverViewModel.cancelActiveTurn`.
 - **Consequences:** Desktop actions and everyday chat feel responsive and natural without sacrificing verification logging or `ApprovalSheet` visibility.
+
+---
+
+## ADR-078: Chat Popover UI Remodel, Smart App Allowlist & Typo/Follow-Up Action Routing (`2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** Screenshot inspection of live `ChatPopover` usage (`"open whatsap"`, `"open it"`) exposed three UX flaws: (1) `DEFAULT_ALLOWED_APPS` only covered 10 apps and excluded consumer Mac apps like `WhatsApp`, `Google Chrome`, `Spotify`, `Discord`, `Messages`, `System Settings`, etc., causing `"open whatsap"` to fall through to passive Ollama chat which fabricated `"Planning desktop action...\n\nSafari has been launched..."`; (2) `detectDesktopActionGoal` missed typos and follow-ups (`"open it"`), and (3) `ChatPopoverView` (`356x416`) needed visual remodeling (clear Chat/Action mode pill in header, quick-action starter chips, spinner-driven action bubbles instead of raw text placeholders, and a recessed pill composer).
+- **Decision:**
+  - Expanded `DEFAULT_ALLOWED_APPS` (`builtin.py`) to 38 standard macOS consumer/productivity apps while keeping shell/admin utilities (`Terminal`, `iTerm`, `iTerm2`, `Script Editor`, `Activity Monitor`, `Disk Utility`, `Console`) blocked, and added `resolve_allowed_app_name()` (exact, alias, and bounded `difflib` match strictly inside allowed apps).
+  - Added fast direct allowlisted app resolution (`_match_direct_allowed_app`) and dynamic sorted app allowlist prompt injection in `Planner` (`planner.py`).
+  - Remodeled `ChatPopoverView.swift` & `ChatPopoverController.swift` (`380x460` `.regularMaterial` card, interactive Chat/`⚡ Action On` header toggle pill, 2x2 quick-action starter chips, `isActionTurn` animated spinner/eyebrow bubbles, pill composer bar) and upgraded `ChatPopoverViewModel.swift` (`isActionTurn`, `submitQuickPrompt`, expanded app/typo + `"open it"` context resolution), plus anti-hallucination chat directive in `AppDelegate.swift`.
+- **Consequences:** Opening installed consumer Mac apps (`WhatsApp`, `Chrome`, `Spotify`, etc.) works cleanly even with minor typos or `"open it"` follow-ups via native `ApprovalSheet`, while plain chat stays conversational without fake action claims.

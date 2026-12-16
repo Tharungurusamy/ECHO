@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import fnmatch
 import os
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -24,18 +25,108 @@ if TYPE_CHECKING:
 
 DEFAULT_ALLOWED_APPS: frozenset[str] = frozenset(
     {
+        "App Store",
+        "Books",
         "Calculator",
         "Calendar",
+        "ChatGPT",
+        "Claude",
+        "Clock",
+        "Contacts",
+        "Discord",
+        "FaceTime",
         "Finder",
+        "Google Chrome",
+        "Keynote",
         "Mail",
+        "Maps",
+        "Messages",
+        "Music",
         "Notes",
+        "Numbers",
+        "Ollama",
+        "Pages",
+        "Photos",
+        "Podcasts",
         "Preview",
+        "QuickTime Player",
+        "Reminders",
         "Safari",
+        "Shortcuts",
+        "Slack",
+        "Spotify",
+        "System Settings",
         "TextEdit",
         "Visual Studio Code",
+        "Voice Memos",
+        "Weather",
+        "WhatsApp",
         "Xcode",
+        "Zoom",
     }
 )
+
+_BLOCKED_SYSTEM_SHELL_APPS: frozenset[str] = frozenset(
+    {
+        "terminal",
+        "iterm",
+        "iterm2",
+        "script editor",
+        "activity monitor",
+        "disk utility",
+        "console",
+    }
+)
+
+_APP_ALIASES: dict[str, str] = {
+    "whatsap": "whatsapp",
+    "whats app": "whatsapp",
+    "wa": "whatsapp",
+    "chrome": "google chrome",
+    "vscode": "visual studio code",
+    "vs code": "visual studio code",
+    "code": "visual studio code",
+    "settings": "system settings",
+    "system preferences": "system settings",
+    "preferences": "system settings",
+    "imessage": "messages",
+    "apple music": "music",
+    "quicktime": "quicktime player",
+    "appstore": "app store",
+}
+
+
+def resolve_allowed_app_name(
+    raw_name: str,
+    normalized_apps: Mapping[str, str],
+) -> str | None:
+    """Resolve exact, alias, or close-typo app names strictly inside `normalized_apps`."""
+    cleaned = raw_name.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned in _BLOCKED_SYSTEM_SHELL_APPS:
+        return None
+    if cleaned in normalized_apps:
+        return normalized_apps[cleaned]
+    if cleaned.endswith(" app") and len(cleaned) > 4:
+        trimmed = cleaned[:-4].strip()
+        if trimmed in _BLOCKED_SYSTEM_SHELL_APPS:
+            return None
+        if trimmed in normalized_apps:
+            return normalized_apps[trimmed]
+        cleaned = trimmed
+    alias_target = _APP_ALIASES.get(cleaned)
+    if alias_target and alias_target in normalized_apps:
+        return normalized_apps[alias_target]
+    candidates = difflib.get_close_matches(
+        cleaned,
+        list(normalized_apps.keys()),
+        n=1,
+        cutoff=0.78,
+    )
+    if candidates:
+        return normalized_apps[candidates[0]]
+    return None
 
 AppLauncher = Callable[[str, Path | None], Awaitable[bool] | bool]
 UrlLauncher = Callable[[str], Awaitable[bool] | bool]
@@ -358,8 +449,7 @@ def register_builtin_tools(
         )
 
     async def _handle_app_open(args: AppOpenInput) -> AppOpenOutput:
-        key = args.app_name.strip().lower()
-        canonical_app = normalized_apps.get(key)
+        canonical_app = resolve_allowed_app_name(args.app_name, normalized_apps)
         if canonical_app is None:
             raise SecurityGateError(
                 "app_not_allowlisted",

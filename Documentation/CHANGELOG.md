@@ -4,6 +4,10 @@
 
 ---
 
+## Post-v1.0 — Chat Popover Remodel & Smart App Routing (`2026-12-16`)
+- **Modified:** Remodeled `ChatPopoverView.swift` & `ChatPopoverController.swift` (`380x460`, Chat/`⚡ Action On` toggle pill, starter chips, `isActionTurn` progress badges, pill composer); expanded `DEFAULT_ALLOWED_APPS` (38 consumer apps) + `resolve_allowed_app_name` typo/alias resolution (`builtin.py`); added direct app planning (`planner.py`); added `"open it"` follow-up & typo detection (`ChatPopoverViewModel.swift`) and anti-hallucination chat prompt (`AppDelegate.swift`) (`ADR-078`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `27.321s`, `0` warnings, Ruff clean, `117/117` `pytest` in `12.94s`, `CODESIGN_STRICT_OK`); relaunched live `Echo.app` (`PID 76922`, `ok ollama_local ready`).
+
 ## Post-v1.0 — Conversational UX Polish & Approval Layering (`2026-12-16`)
 - **Modified:** Warmed conversational system prompts (`prompt.py`, `AppDelegate.swift`), added `AppDelegate.formatHumanAgentOutcome` to format desktop action replies naturally, skipped hidden macOS dotfiles in `builtin.py` (`_handle_fs_search`), set `ApprovalSheetWindowController` window level to `.modalPanel`, and skipped `/v1/cognitive/chat/cancel` for `"agent_"` tasks (`ChatPopoverViewModel.swift`) (`ADR-077`).
 - **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `26.499s`, `0` warnings, Ruff clean, `116/116` `pytest` in `12.92s`, `CODESIGN_STRICT_OK`); relaunched live `Echo.app` via `./scripts/run-dev.sh`.

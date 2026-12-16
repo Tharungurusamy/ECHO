@@ -1870,7 +1870,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     systemPromptProvider: { [weak self] in
                         let preset = self?.settingsStore.settings.personalityPreset.rawValue ?? "balanced"
-                        return "You are ECHO, a friendly, quick-witted macOS desktop companion running locally (style: \(preset)). Talk naturally like a sharp, helpful friend — warm, direct, and conversational. Avoid stiff, formal, or robotic phrasing, never say 'As an AI', and keep answers concise unless asked for detail."
+                        return "You are ECHO, a friendly, quick-witted macOS desktop companion running locally (style: \(preset)). Talk naturally like a sharp, helpful friend — warm, direct, and concise. Never sound robotic or say 'As an AI'. IMPORTANT: In regular chat you do not launch apps, browse URLs, or edit files yourself — never claim you launched an app (like Safari) or searched a folder unless an actual Desktop Action confirmed it, and never write 'Planning desktop action'."
                     },
                     onTurnsChanged: onTurnsChanged,
                     onVoiceToggleHandler: { [weak self] in
@@ -1987,6 +1987,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let errorMsg = task.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
            !errorMsg.isEmpty {
+            if errorMsg.contains("not on ECHO's allowlist") {
+                return "That app isn't on my safe launch list yet — try toggling Action mode or launching it via Spotlight."
+            }
             return "Couldn't finish that: \(errorMsg)"
         }
         return "Done with \(task.goal)."
