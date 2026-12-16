@@ -1,4 +1,7 @@
 import AppKit
+import EchoBehaviour
+import EchoBridge
+import EchoPlatform
 import EchoPresence
 
 /// Handles AppKit application lifecycle callbacks and coordinates window, rendering, movement,
@@ -17,8 +20,31 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public let memoryCoordinator: MemoryCoordinator
     public let candidateEngine: MemoryCandidateEngine
     public let settingsStore: SettingsStore
+    public let keychainStore: any KeychainStoring
+    public let perceptionGate: PerceptionGate
+    public let appContextProvider: AppContextProvider
+    public let axContextReader: AXContextReader
+    public let screenContextReader: ScreenContextReader
+    public let perceptionAuditLog: PerceptionPrivacyAuditLog
+    public private(set) var isPerceivingActive: Bool = false
+    public var onPerceivingStateChanged: ((Bool) -> Void)?
+    public let audioSessionEngine: AudioSessionEngine
+    public let routeMonitor: (any AudioRouteObserving)?
+    public let pushToTalkHotkey: any PushToTalkHotkeyManaging
+    public let sttProvider: any STTProvider
+    public let speechPlaybackCoordinator: SpeechPlaybackCoordinator
+    public let sidecarSupervisor: SidecarSupervisor
+    public let remoteNNScoreProvider: RemoteNNScoreProvider?
     public private(set) var statusBarController: StatusBarController?
     public private(set) lazy var settingsWindowController: SettingsWindowController = makeSettingsWindowController()
+    public private(set) lazy var behaviourInspectorWindowController: BehaviourInspectorWindowController = makeBehaviourInspectorWindowController()
+    public private(set) lazy var memoryInspectorWindowController: MemoryInspectorWindowController = makeMemoryInspectorWindowController()
+    public private(set) lazy var knowledgeCollectionsWindowController: KnowledgeCollectionsWindowController = makeKnowledgeCollectionsWindowController()
+    public private(set) lazy var learningHistoryWindowController: LearningHistoryWindowController = makeLearningHistoryWindowController()
+    public private(set) lazy var personalitySettingsWindowController: PersonalitySettingsWindowController = makePersonalitySettingsWindowController()
+    public private(set) lazy var perceptionOnboardingWindowController: PerceptionOnboardingWindowController = makePerceptionOnboardingWindowController()
+    public private(set) lazy var approvalSheetWindowController: ApprovalSheetWindowController = makeApprovalSheetWindowController()
+    public private(set) lazy var chatPopoverController: ChatPopoverController = makeChatPopoverController()
 
     public var hasScheduledMaintenanceTimer: Bool { maintenanceTimer != nil }
     public var hasScheduledRenderDemotionTimer: Bool { renderDemotionTask != nil }
@@ -26,14 +52,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let menuBuilder: ApplicationMenuBuilder
     private let statusItemProviderFactory: @MainActor () -> any StatusItemProviding
     private let settingsActivationHandler: ((NSWindow) -> Void)?
+    private let chatPopoverActivationHandler: ((NSPanel) -> Void)?
+    private let chatStreamHandler: ChatPopoverViewModel.StreamHandler?
+    private let chatCancelHandler: ChatPopoverViewModel.CancelHandler?
+    private let approvalSubmitHandler: ApprovalSheetViewModel.SubmitApprovalHandler?
+    private let opensChatPopoverOnTap: Bool
+    private let installPopoverEventMonitors: Bool
     private let activationPolicyApplier: (@MainActor (NSApplication.ActivationPolicy) -> Void)?
     private let quitHandler: (@MainActor () -> Void)?
     private let renderDemotionDelay: TimeInterval
+    private let behaviourConfigURL: URL?
+    private let startsSidecarOnLaunch: Bool
+    private let shouldRegisterGlobalHotkeyOnLaunch: Bool
+    private let autoTranscribeVoice: Bool
+    private let isVoiceOutputEnabled: Bool
+    private let ttsConfiguration: TTSConfiguration
+    private let frontmostAppProvider: any FrontmostAppProviding
 
     private var maintenanceTimer: Timer?
     private var renderDemotionTask: Task<Void, Never>?
+    private var activeTranscriptionTask: Task<Void, Never>?
     private var isApplyingSettings = false
+    private var isSyncingPersonalityFromSidecar = false
     private var isRunningMaintenance = false
+    private var isHotkeyRegistered = false
 
     public init(
         configuration: AppConfiguration = .from(),
@@ -49,12 +91,40 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         candidateEngine: MemoryCandidateEngine? = nil,
         menuBuilder: ApplicationMenuBuilder = ApplicationMenuBuilder(),
         settingsStore: SettingsStore = SettingsStore(),
+        keychainStore: any KeychainStoring = SecurityKeychainStore(),
         statusItemProviderFactory: (@MainActor () -> any StatusItemProviding)? = nil,
         settingsActivationHandler: ((NSWindow) -> Void)? = nil,
+        chatPopoverActivationHandler: ((NSPanel) -> Void)? = nil,
+        chatStreamHandler: ChatPopoverViewModel.StreamHandler? = nil,
+        chatCancelHandler: ChatPopoverViewModel.CancelHandler? = nil,
+        opensChatPopoverOnTap: Bool = true,
+        installPopoverEventMonitors: Bool = true,
         activationPolicyApplier: (@MainActor (NSApplication.ActivationPolicy) -> Void)? = nil,
         quitHandler: (@MainActor () -> Void)? = nil,
         renderDemotionDelay: TimeInterval = 0.35,
-        memoryStorageURL: URL? = nil
+        memoryStorageURL: URL? = nil,
+        behaviourConfigURL: URL? = nil,
+        internalStateCheckpointURL: URL? = nil,
+        sidecarConfiguration: SidecarConfiguration? = nil,
+        scoreProvider: (any BehaviourScoreProvider)? = nil,
+        startsSidecarOnLaunch: Bool = true,
+        audioSessionEngine: AudioSessionEngine? = nil,
+        routeMonitor: (any AudioRouteObserving)? = nil,
+        pushToTalkHotkey: (any PushToTalkHotkeyManaging)? = nil,
+        sttProvider: (any STTProvider)? = nil,
+        autoTranscribeVoice: Bool? = nil,
+        ttsProvider: (any TTSProvider)? = nil,
+        ttsConfiguration: TTSConfiguration = TTSConfiguration(),
+        enableVoiceOutput: Bool? = nil,
+        perceptionTCCProvider: (any PerceptionTCCProviding)? = nil,
+        frontmostAppProvider: (any FrontmostAppProviding)? = nil,
+        axElementQuerier: (any AXElementQuerying)? = nil,
+        axContextConfiguration: AXContextConfiguration = AXContextConfiguration(),
+        screenFrameCapturer: (any ScreenFrameCapturing)? = nil,
+        localTextRecognizer: (any LocalTextRecognizing)? = nil,
+        screenCaptureConfiguration: ScreenCaptureConfiguration = ScreenCaptureConfiguration(),
+        perceptionAuditStorageURL: URL? = nil,
+        approvalSubmitHandler: ApprovalSheetViewModel.SubmitApprovalHandler? = nil
     ) {
         self.configuration = configuration
         self.lifecycleTracker = lifecycleTracker
@@ -67,10 +137,34 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.movementController = resolvedMovement
         self.interactionController = resolvedInteraction
+        self.behaviourConfigURL = behaviourConfigURL
+        let loadedBehaviourConfig = behaviourConfigURL.map { BehaviourConfigLoader.load(fromFileURL: $0) }
+            ?? BehaviourConfigLoader.loadDefault()
+
+        let resolvedSupervisor = SidecarSupervisor(configuration: sidecarConfiguration ?? .discoverDefault())
+        let createdRemoteProvider: RemoteNNScoreProvider?
+        let resolvedScoreProvider: any BehaviourScoreProvider
+        if let scoreProvider {
+            createdRemoteProvider = scoreProvider as? RemoteNNScoreProvider
+            resolvedScoreProvider = scoreProvider
+        } else {
+            let remote = RemoteNNScoreProvider(supervisor: resolvedSupervisor)
+            createdRemoteProvider = remote
+            resolvedScoreProvider = remote
+        }
+        self.sidecarSupervisor = resolvedSupervisor
+        self.remoteNNScoreProvider = createdRemoteProvider
+        let resolvedCheckpointURL = internalStateCheckpointURL ?? (
+            memoryStorageURL?.deletingLastPathComponent().appendingPathComponent("internal_state_checkpoint.json")
+            ?? SQLiteMemoryStore.defaultStorageURL().deletingLastPathComponent().appendingPathComponent("internal_state_checkpoint.json")
+        )
         self.behaviorController = behaviorController ?? EchoBehaviorController(
+            configLoadResult: loadedBehaviourConfig,
+            scoreProvider: resolvedScoreProvider,
             windowController: windowController,
             movementController: resolvedMovement,
-            interactionController: resolvedInteraction
+            interactionController: resolvedInteraction,
+            internalStateCheckpointURL: resolvedCheckpointURL
         )
         self.contextMonitor = contextMonitor ?? EchoContextMonitor()
         self.activityMonitor = activityMonitor ?? EchoActivityMonitor()
@@ -96,12 +190,91 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.candidateEngine = candidateEngine ?? MemoryCandidateEngine(memoryCoordinator: resolvedMemoryCoordinator)
         self.menuBuilder = menuBuilder
         self.settingsStore = settingsStore
+        self.keychainStore = keychainStore
+        let currentSettings = settingsStore.settings
+        createdRemoteProvider?.setPolicyOptions(
+            banditEnabled: currentSettings.isAdaptiveBanditScoringEnabled,
+            shadowModeEnabled: currentSettings.isBehaviourShadowModeEnabled
+        )
+        let resolvedTCC = perceptionTCCProvider
+            ?? (configuration.activationPolicy == .prohibited ? InMemoryPerceptionTCCProvider() : SystemPerceptionTCCProvider())
+        let gate = PerceptionGate(
+            policy: PerceptionTierPolicy(
+                isTier0Enabled: currentSettings.isPerceptionTier0Enabled,
+                isTier1AccessibilityEnabled: currentSettings.isPerceptionTier1Enabled,
+                isTier2ScreenCaptureEnabled: currentSettings.isPerceptionTier2Enabled
+            ),
+            denylist: PerceptionDenylist(customBundleIDs: currentSettings.perceptionCustomDenylistBundleIDs),
+            tccProvider: resolvedTCC
+        )
+        self.perceptionGate = gate
+        let resolvedFrontmostProvider: any FrontmostAppProviding = frontmostAppProvider ?? NSWorkspaceFrontmostAppProvider()
+        self.frontmostAppProvider = resolvedFrontmostProvider
+        self.appContextProvider = AppContextProvider(
+            perceptionGate: gate,
+            frontmostAppProvider: resolvedFrontmostProvider
+        )
+        self.axContextReader = AXContextReader(
+            configuration: axContextConfiguration,
+            perceptionGate: gate,
+            frontmostAppProvider: resolvedFrontmostProvider,
+            axQuerier: axElementQuerier ?? SystemAXElementQuerier()
+        )
+        self.screenContextReader = ScreenContextReader(
+            configuration: screenCaptureConfiguration,
+            perceptionGate: gate,
+            frontmostAppProvider: resolvedFrontmostProvider,
+            frameCapturer: screenFrameCapturer ?? SingleShotCapturer(),
+            textRecognizer: localTextRecognizer ?? VisionTextRecognizer()
+        )
+        if let perceptionAuditStorageURL {
+            self.perceptionAuditLog = PerceptionPrivacyAuditLog(storageURL: perceptionAuditStorageURL)
+        } else if configuration.activationPolicy == .prohibited {
+            self.perceptionAuditLog = .inMemory()
+        } else {
+            let defaultAuditURL = SQLiteMemoryStore.defaultStorageURL()
+                .deletingLastPathComponent()
+                .appendingPathComponent("perception_audit.jsonl")
+            self.perceptionAuditLog = PerceptionPrivacyAuditLog(storageURL: defaultAuditURL)
+        }
+        let resolvedRouteMonitor = routeMonitor ?? (configuration.activationPolicy == .prohibited ? nil : SystemAudioRouteMonitor())
+        self.routeMonitor = resolvedRouteMonitor
+        self.audioSessionEngine = audioSessionEngine ?? AudioSessionEngine(routeMonitor: resolvedRouteMonitor)
+        self.pushToTalkHotkey = pushToTalkHotkey ?? CarbonPushToTalkHotkey()
+        self.sttProvider = sttProvider ?? AppleSpeechSTTProvider()
+        self.ttsConfiguration = ttsConfiguration
+        self.speechPlaybackCoordinator = SpeechPlaybackCoordinator(
+            provider: ttsProvider ?? AppleSpeechTTSProvider(),
+            configuration: ttsConfiguration
+        )
+        self.shouldRegisterGlobalHotkeyOnLaunch = (pushToTalkHotkey != nil) || (configuration.activationPolicy != .prohibited)
+        self.autoTranscribeVoice = autoTranscribeVoice ?? ((sttProvider != nil) || (configuration.activationPolicy != .prohibited))
+        self.isVoiceOutputEnabled = enableVoiceOutput ?? ((ttsProvider != nil) || (configuration.activationPolicy != .prohibited))
+        self.startsSidecarOnLaunch = startsSidecarOnLaunch
         self.statusItemProviderFactory = statusItemProviderFactory ?? { SystemStatusItemAdapter() }
         self.settingsActivationHandler = settingsActivationHandler
+        self.chatPopoverActivationHandler = chatPopoverActivationHandler
+        self.chatStreamHandler = chatStreamHandler
+        self.chatCancelHandler = chatCancelHandler
+        self.approvalSubmitHandler = approvalSubmitHandler
+        self.opensChatPopoverOnTap = opensChatPopoverOnTap
+        self.installPopoverEventMonitors = installPopoverEventMonitors
         self.activationPolicyApplier = activationPolicyApplier
         self.quitHandler = quitHandler
         self.renderDemotionDelay = max(0.0, renderDemotionDelay)
         super.init()
+
+        self.sidecarSupervisor.onConnectionStateChanged = { [weak self] state in
+            self?.statusBarController?.refresh()
+            if state == .healthy {
+                self?.syncCognitiveConfigToSidecar(clearKey: false)
+                self?.syncPolicyDeltasFromSidecar()
+                self?.syncPersonalityFromSidecar()
+            }
+        }
+        self.sidecarSupervisor.onEventReceived = { [weak self] event in
+            self?.handleSidecarEvent(event)
+        }
     }
 
     isolated deinit {
@@ -159,23 +332,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             case .started:
                 self?.synchronizeRenderPacing(immediate: true)
             case .updated:
-                break
+                self?.chatPopoverController.repositionIfOpen()
             case .ended:
                 self?.persistCurrentWindowOriginIfVisible()
+                self?.chatPopoverController.repositionIfOpen()
                 self?.synchronizeRenderPacing(immediate: false)
             }
         }
         interactionController.onInteractionEvent = { [weak self, weak renderer, weak behaviorController] event in
+            if case .cursorGazeUpdated = event, behaviorController?.allowsCursorGaze == false {
+                return
+            }
             renderer?.scene?.animationCoordinator.handleInteractionEvent(event)
             behaviorController?.handleInteractionEvent(event)
             switch event {
             case .hoverChanged(let isHovering):
                 self?.synchronizeRenderPacing(immediate: isHovering)
                 self?.statusBarController?.refresh()
-            case .cursorGazeUpdated, .dragStarted, .tapTriggered:
+            case .cursorGazeUpdated, .dragStarted:
                 self?.synchronizeRenderPacing(immediate: true)
+            case .tapTriggered:
+                self?.synchronizeRenderPacing(immediate: true)
+                if self?.opensChatPopoverOnTap == true {
+                    self?.toggleChatPopover()
+                }
             case .dragEnded:
                 self?.persistCurrentWindowOriginIfVisible()
+                self?.chatPopoverController.repositionIfOpen()
+                if let self, self.chatPopoverController.isPopoverOpen {
+                    let targetPhase = self.chatPopoverController.activeViewModel?.phase ?? .listening
+                    self.syncBehaviorToChatPhase(targetPhase, talkIntensity: nil)
+                }
                 self?.synchronizeRenderPacing(immediate: false)
                 self?.statusBarController?.refresh()
             }
@@ -207,7 +394,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 self?.statusBarController?.refresh()
                 self?.settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
-            case .talkingIntensityUpdated:
+            case .listeningIntensityUpdated, .talkingIntensityUpdated:
                 break
             case .expressiveSessionEnded(let immediate):
                 if accepted {
@@ -219,6 +406,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         behaviorController.onReactionIntensityChanged = { [weak renderer] intensity in
             renderer?.scene?.animationCoordinator.updateReactionIntensity(intensity)
+        }
+        behaviorController.onFeedbackSignalCaptured = { [weak self] signal in
+            self?.forwardDesktopFeedbackSignal(signal)
         }
         behaviorController.onSystemSleepSuspensionChanged = { [weak self, weak renderer, weak windowController] suspended in
             let windowVisible = windowController?.isVisible ?? false
@@ -233,9 +423,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         activityMonitor.onActivityEvent = { [weak behaviorController] event in
             behaviorController?.handleActivityEvent(event)
         }
+        activityMonitor.onSnapshotUpdated = { [weak behaviorController] snapshot in
+            behaviorController?.handleTypingInactivityUpdated(snapshot.typingInactivityDuration)
+        }
         renderer.scene?.animationCoordinator.onTapReactionCompleted = { [weak self, weak interactionController, weak behaviorController] in
             interactionController?.completeTapReaction()
             behaviorController?.handleTapReactionCompleted()
+            if let self, self.chatPopoverController.isPopoverOpen {
+                let targetPhase = self.chatPopoverController.activeViewModel?.phase ?? .listening
+                self.syncBehaviorToChatPhase(targetPhase, talkIntensity: nil)
+            }
             self?.synchronizeRenderPacing(immediate: false)
         }
         renderer.scene?.animationCoordinator.onGreetCompleted = { [weak self, weak behaviorController] in
@@ -250,7 +447,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             behaviorController?.handleVisibilityChanged(visible)
             if visible {
                 contextMonitor?.start()
+                self?.chatPopoverController.repositionIfOpen()
             } else {
+                self?.chatPopoverController.close()
                 contextMonitor?.stop()
             }
             let suspended = behaviorController?.activePresencePolicy.suspendsAnimationLoops ?? false
@@ -298,6 +497,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         schedulePeriodicMaintenanceTimer()
         synchronizeRenderPacing(immediate: true)
         statusBarController?.refresh()
+        installAudioSessionCallbacks()
+        speechPlaybackCoordinator.updateConfiguration(effectiveTTSConfiguration(from: initialSettings))
+        syncPushToTalkHotkeyRegistration(for: initialSettings)
+        if startsSidecarOnLaunch {
+            sidecarSupervisor.startInBackground()
+        }
     }
 
     // MARK: - Settings & Presence Controls
@@ -337,6 +542,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if behaviorController.personalityCoordinator.profile.preset != settings.personalityPreset {
             behaviorController.setPersonalityPreset(settings.personalityPreset)
             renderer.scene?.animationCoordinator.updateReactionIntensity(behaviorController.activePresencePolicy.reactionIntensity)
+            if !isSyncingPersonalityFromSidecar {
+                pushPresetToSidecarIfHealthy(settings.personalityPreset)
+            }
         }
         if activityMonitor.isMonitoring != settings.isActivityMonitoringEnabled {
             activityMonitor.setMonitoringEnabled(settings.isActivityMonitoringEnabled)
@@ -349,7 +557,200 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             ? .accessory
             : configuration.activationPolicy
         applyActivationPolicy(desiredPolicy, on: NSApp)
+        speechPlaybackCoordinator.updateConfiguration(effectiveTTSConfiguration(from: settings))
+        if !settings.isVoiceEnabled || settings.isVoiceMuted {
+            speechPlaybackCoordinator.interruptImmediately()
+        }
+        if !settings.isVoiceEnabled && audioSessionEngine.state == .listening {
+            cancelVoiceCapture()
+        }
+        syncPushToTalkHotkeyRegistration(for: settings)
+        perceptionGate.updatePolicy(
+            PerceptionTierPolicy(
+                isTier0Enabled: settings.isPerceptionTier0Enabled,
+                isTier1AccessibilityEnabled: settings.isPerceptionTier1Enabled,
+                isTier2ScreenCaptureEnabled: settings.isPerceptionTier2Enabled
+            )
+        )
+        perceptionGate.updateCustomDenylist(settings.perceptionCustomDenylistBundleIDs)
+        remoteNNScoreProvider?.setPolicyOptions(
+            banditEnabled: settings.isAdaptiveBanditScoringEnabled,
+            shadowModeEnabled: settings.isBehaviourShadowModeEnabled
+        )
         synchronizeRenderPacing(immediate: true)
+        syncCognitiveConfigToSidecar(clearKey: false)
+    }
+
+    private func effectiveTTSConfiguration(from settings: EchoSettings) -> TTSConfiguration {
+        let resolvedVoice = settings.preferredVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedVolume: Float = (settings.isVoiceEnabled && !settings.isVoiceMuted)
+            ? ttsConfiguration.volume
+            : 0.0
+        return TTSConfiguration(
+            voiceIdentifier: resolvedVoice.isEmpty ? ttsConfiguration.voiceIdentifier : resolvedVoice,
+            rate: ttsConfiguration.rate,
+            pitchMultiplier: ttsConfiguration.pitchMultiplier,
+            volume: resolvedVolume,
+            bargeInRmsFloor: ttsConfiguration.bargeInRmsFloor
+        )
+    }
+
+    private func syncPushToTalkHotkeyRegistration(for settings: EchoSettings) {
+        let shouldBeRegistered = shouldRegisterGlobalHotkeyOnLaunch
+            && settings.isVoiceEnabled
+            && settings.pushToTalkShortcutEnabled
+        if shouldBeRegistered && !isHotkeyRegistered {
+            isHotkeyRegistered = pushToTalkHotkey.register(
+                combo: .optionSpace,
+                onPressed: { [weak self] in
+                    Task { @MainActor in
+                        await self?.startVoiceCapture()
+                    }
+                },
+                onReleased: { [weak self] in
+                    self?.stopVoiceCaptureIfActive()
+                }
+            )
+        } else if !shouldBeRegistered && isHotkeyRegistered {
+            pushToTalkHotkey.unregister()
+            isHotkeyRegistered = false
+        }
+    }
+
+    /// Synchronizes non-secret LLM routing preferences and RAM-only Keychain secret to `echo_core` over UDS (`G1`).
+    public func syncCognitiveConfigToSidecar(clearKey: Bool) {
+        guard sidecarSupervisor.connectionState == .healthy else {
+            return
+        }
+        let current = settingsStore.settings
+        let provider = LLMProviderKind(rawValue: current.llmProviderId) ?? .openai
+        let storedKey: String? = clearKey ? nil : (provider.requiresAPIKey ? (try? keychainStore.readAPIKey(for: provider)) : nil)
+        let request = BridgeCognitiveConfigRequest(
+            provider: provider.rawValue,
+            defaultTier: current.llmDefaultTier,
+            fastModel: current.llmFastModel,
+            reasoningModel: current.llmReasoningModel,
+            baseUrl: provider.defaultBaseURL,
+            apiKey: storedKey,
+            clearApiKey: clearKey
+        )
+        let client = sidecarSupervisor.udsClient
+        Task {
+            _ = try? await client.configureCognitive(request)
+        }
+    }
+
+    /// Synchronizes active Stage 3 policy deltas from `echo_core` over UDS on startup/reconnect (`PHASE-J J2`).
+    public func syncPolicyDeltasFromSidecar() {
+        guard sidecarSupervisor.connectionState == .healthy else {
+            return
+        }
+        let client = sidecarSupervisor.udsClient
+        Task { [weak self] in
+            guard let response = try? await client.fetchPolicyDeltas() else { return }
+            let domainDeltas = response.items.map { $0.toBehaviourPolicyDelta() }
+            await MainActor.run {
+                self?.behaviorController.applyPolicyDeltas(domainDeltas)
+            }
+        }
+    }
+
+    /// Synchronizes persisted `PersonalityBehaviourPriors` from `echo_core` over UDS (`PHASE-K K1`/`K3`).
+    public func syncPersonalityFromSidecar() {
+        guard sidecarSupervisor.connectionState == .healthy else {
+            return
+        }
+        let client = sidecarSupervisor.udsClient
+        Task { [weak self] in
+            guard let response = try? await client.fetchPersonalityState() else { return }
+            let domainPriors = response.priors.toDomainPriors()
+            let presetID = response.profile.preset
+            await MainActor.run {
+                self?.applyPersonalityUpdateFromSidecar(presetID: presetID, priors: domainPriors)
+            }
+        }
+    }
+
+    /// Handles incoming WebSocket `/v1/events` messages from `echo_core` (`J2`/`K1`/`K3` live `WS` push).
+    public func handleSidecarEvent(_ event: BridgeEventMessage) {
+        if let update = event.decodePolicyDeltaUpdate() {
+            let domainDeltas = update.activeDeltas.map { $0.toBehaviourPolicyDelta() }
+            behaviorController.applyPolicyDeltas(domainDeltas)
+        } else if let personalityUpdate = event.decodePersonalityUpdated() {
+            applyPersonalityUpdateFromSidecar(
+                presetID: personalityUpdate.profile.preset,
+                priors: personalityUpdate.priors.toDomainPriors()
+            )
+        } else if let approvalRequest = event.decodeAgentApprovalRequested() {
+            presentAgentApprovalRequest(approvalRequest)
+        } else if let approvalResolved = event.decodeAgentApprovalResolved() {
+            approvalSheetWindowController.handleRemoteResolution(requestId: approvalResolved.requestId)
+        } else if let taskStatus = event.decodeAgentTaskStatus() {
+            let mapped = AgentTaskPresenceState(wireStatus: taskStatus.status)
+            behaviorController.updateAgentTaskState(mapped)
+        }
+    }
+
+    /// Presents ECHO's native Approval Sheet for a pending Tier 2/3 action (`PHASE-N N2`).
+    public func presentAgentApprovalRequest(_ request: BridgeAgentApprovalRequestPayload) {
+        approvalSheetWindowController.present(request: request)
+    }
+
+    private func applyPersonalityUpdateFromSidecar(
+        presetID: String,
+        priors: PersonalityBehaviourPriors
+    ) {
+        behaviorController.applyPersonalityPriors(priors)
+        if let mapped = PersonalityPreset(rawValue: presetID),
+           behaviorController.personalityCoordinator.profile.preset != mapped {
+            isSyncingPersonalityFromSidecar = true
+            behaviorController.setPersonalityPreset(mapped)
+            renderer.scene?.animationCoordinator.updateReactionIntensity(
+                behaviorController.activePresencePolicy.reactionIntensity
+            )
+            if !isApplyingSettings {
+                isApplyingSettings = true
+                settingsStore.update { $0.personalityPreset = mapped }
+                isApplyingSettings = false
+            }
+            isSyncingPersonalityFromSidecar = false
+        }
+        statusBarController?.refresh()
+        personalitySettingsWindowController.activeViewModel?.refreshInternalState()
+    }
+
+    private func pushPresetToSidecarIfHealthy(_ preset: PersonalityPreset) {
+        guard sidecarSupervisor.connectionState == .healthy else {
+            return
+        }
+        let client = sidecarSupervisor.udsClient
+        let rawPreset = preset.rawValue
+        Task {
+            _ = try? await client.updatePersonalityState(
+                BridgePersonalityUpdateRequest(preset: rawPreset)
+            )
+        }
+    }
+
+    private func forwardDesktopFeedbackSignal(_ signal: ImplicitDesktopFeedbackSignal) {
+        guard sidecarSupervisor.connectionState == .healthy else {
+            return
+        }
+        let request = BridgeLearningApplyRequest(
+            desktopSignal: BridgeDesktopFeedbackSignalPayload(
+                cueKind: signal.cueKind.rawValue,
+                relatedBehaviour: signal.relatedBehaviour.rawValue,
+                elapsedSeconds: signal.elapsedSecondsSinceAction,
+                contextCategory: signal.contextCategoryName,
+                confidence: signal.confidence,
+                polarity: signal.polarity
+            ),
+            source: "desktop_interaction"
+        )
+        let client = sidecarSupervisor.udsClient
+        Task {
+            _ = try? await client.applyLearningFeedback(request)
+        }
     }
 
     public func toggleDesktopVisibility() {
@@ -360,20 +761,582 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsStore.update { $0.isAutonomousBehaviorEnabled.toggle() }
     }
 
+    public func toggleVoiceMute() {
+        settingsStore.update { $0.isVoiceMuted.toggle() }
+    }
+
     public func repositionToDefault() {
         windowController.repositionToDefault()
         persistCurrentWindowOriginIfVisible()
+        chatPopoverController.repositionIfOpen()
         statusBarController?.refresh()
     }
 
     public func clearSavedWindowOrigin() {
         settingsStore.update { $0.savedWindowOrigin = nil }
         windowController.repositionToDefault()
+        chatPopoverController.repositionIfOpen()
         statusBarController?.refresh()
+    }
+
+    /// Interrupts active TTS playback and active LLM SSE streaming immediately (<150 ms) and enters `.listen` (`PHASE-L L3`).
+    public func triggerBargeIn() {
+        speechPlaybackCoordinator.interruptImmediately()
+        activeTranscriptionTask?.cancel()
+        activeTranscriptionTask = nil
+        chatPopoverController.activeViewModel?.cancelActiveTurn(returnToListening: true)
+        _ = behaviorController.beginListening(allowDuringHover: true)
+        statusBarController?.refresh()
+    }
+
+    /// Cancels active voice capture, stops TTS, wipes RAM buffers, and releases listen state (`L1`/`L2`/`L3`).
+    public func cancelVoiceCapture() {
+        speechPlaybackCoordinator.interruptImmediately()
+        activeTranscriptionTask?.cancel()
+        activeTranscriptionTask = nil
+        audioSessionEngine.cancelSession()
+        chatPopoverController.activeViewModel?.finishVoiceTranscriptionWithEmptyOrNoise()
+        if chatPopoverController.activeViewModel?.isSending != true {
+            _ = behaviorController.endExpressiveSession(immediate: false)
+        }
+        statusBarController?.refresh()
+    }
+
+    /// Starts mic TCC permission check + volatile RAM capture; interrupts active speech/SSE immediately on barge-in (`L1`/`L3`).
+    @discardableResult
+    public func startVoiceCapture() async -> MicrophonePermissionOutcome {
+        guard settingsStore.settings.isVoiceEnabled else {
+            let outcome = MicrophonePermissionOutcome(
+                status: .denied,
+                isGranted: false,
+                recoveryMessage: "Voice Mode is disabled in ECHO Settings.",
+                systemSettingsURL: nil
+            )
+            chatPopoverController.activeViewModel?.setVoiceCaptureState(
+                isCapturing: false,
+                level: 0.0,
+                recoveryMessage: outcome.recoveryMessage,
+                recoveryURL: nil
+            )
+            statusBarController?.refresh()
+            return outcome
+        }
+        if speechPlaybackCoordinator.isSpeaking || chatPopoverController.activeViewModel?.isSending == true {
+            triggerBargeIn()
+        }
+        if audioSessionEngine.state == .listening {
+            return MicrophonePermissionOutcome(status: .authorized, isGranted: true)
+        }
+        openChatPopover()
+        let outcome = await audioSessionEngine.startSession()
+        if outcome.isGranted {
+            _ = behaviorController.beginListening(allowDuringHover: true)
+            chatPopoverController.activeViewModel?.setVoiceCaptureState(isCapturing: true, level: 0.0)
+        } else {
+            chatPopoverController.activeViewModel?.setVoiceCaptureState(
+                isCapturing: false,
+                level: 0.0,
+                recoveryMessage: outcome.recoveryMessage,
+                recoveryURL: outcome.systemSettingsURL
+            )
+        }
+        statusBarController?.refresh()
+        return outcome
+    }
+
+    /// Stops active voice capture cleanly and returns the volatile RAM audio payload (`L1`).
+    @discardableResult
+    public func stopVoiceCaptureIfActive() -> CapturedAudioBuffer? {
+        guard audioSessionEngine.state == .listening else {
+            return nil
+        }
+        let buffer = audioSessionEngine.stopSession()
+        chatPopoverController.activeViewModel?.setVoiceCaptureState(isCapturing: false, level: 0.0)
+        if !autoTranscribeVoice, chatPopoverController.activeViewModel?.isSending != true {
+            _ = behaviorController.endExpressiveSession(immediate: false)
+        }
+        statusBarController?.refresh()
+        return buffer
+    }
+
+    /// Toggles microphone capture from the popover mic button (`L1`).
+    public func toggleVoiceCapture() async {
+        if audioSessionEngine.state == .listening {
+            _ = stopVoiceCaptureIfActive()
+        } else {
+            _ = await startVoiceCapture()
+        }
+    }
+
+    private func installAudioSessionCallbacks() {
+        audioSessionEngine.onEnvelopeLevelUpdated = { [weak self] level in
+            Task { @MainActor [weak self] in
+                guard let self, self.audioSessionEngine.state == .listening else { return }
+                _ = self.behaviorController.updateListeningIntensity(CGFloat(level))
+            }
+        }
+        audioSessionEngine.onRouteRecovered = { [weak self] reason, succeeded in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if succeeded {
+                    self.synchronizeRenderPacing(immediate: true)
+                } else {
+                    let message = self.audioSessionEngine.lastErrorDescription
+                        ?? "Audio device changed (\(reason.rawValue)) and capture could not recover."
+                    self.chatPopoverController.activeViewModel?.setVoiceCaptureState(
+                        isCapturing: false,
+                        level: 0.0,
+                        recoveryMessage: message,
+                        recoveryURL: nil
+                    )
+                    if self.chatPopoverController.activeViewModel?.isSending != true,
+                       self.behaviorController.activeExpressionSession == .listening {
+                        _ = self.behaviorController.endExpressiveSession(immediate: false)
+                    }
+                }
+                self.statusBarController?.refresh()
+            }
+        }
+        speechPlaybackCoordinator.onEnvelopeLevelUpdated = { [weak self] level in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let voiceAllowed = self.isVoiceOutputEnabled
+                    && self.settingsStore.settings.isVoiceEnabled
+                    && !self.settingsStore.settings.isVoiceMuted
+                _ = self.behaviorController.updateTalkingIntensity(voiceAllowed ? CGFloat(level) : 0.0)
+            }
+        }
+        audioSessionEngine.onMetricsUpdated = { [weak self] metrics in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let speakingOrStreaming = self.speechPlaybackCoordinator.isSpeaking
+                    || (self.chatPopoverController.activeViewModel?.isSending ?? false)
+                // Barge-in during playback requires crossing the speaker-echo safety floor.
+                if speakingOrStreaming && metrics.isSpeechDetected && metrics.rms >= self.ttsConfiguration.bargeInRmsFloor {
+                    self.triggerBargeIn()
+                }
+                guard self.audioSessionEngine.state == .listening else { return }
+                self.chatPopoverController.activeViewModel?.setVoiceCaptureState(
+                    isCapturing: true,
+                    level: metrics.rms
+                )
+            }
+        }
+        audioSessionEngine.onSessionEnded = { [weak self] state, buffer in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.chatPopoverController.activeViewModel?.setVoiceCaptureState(
+                    isCapturing: false,
+                    level: 0.0
+                )
+                let endedNormally = (state == .endedSpeechDetected || state == .endedSilenceTimeout)
+                guard self.autoTranscribeVoice, endedNormally else {
+                    if self.chatPopoverController.activeViewModel?.isSending != true,
+                       self.behaviorController.activeExpressionSession == .listening {
+                        _ = self.behaviorController.endExpressiveSession(immediate: false)
+                    }
+                    self.statusBarController?.refresh()
+                    return
+                }
+
+                guard !buffer.samples.isEmpty, buffer.peakRMS >= 0.008 else {
+                    self.chatPopoverController.activeViewModel?.finishVoiceTranscriptionWithEmptyOrNoise()
+                    if self.chatPopoverController.activeViewModel?.isSending != true,
+                       self.behaviorController.activeExpressionSession == .listening {
+                        _ = self.behaviorController.endExpressiveSession(immediate: false)
+                    }
+                    self.statusBarController?.refresh()
+                    return
+                }
+
+                self.activeTranscriptionTask?.cancel()
+                self.activeTranscriptionTask = Task { @MainActor [weak self] in
+                    await self?.transcribeAndSubmitCapturedAudio(buffer)
+                }
+            }
+        }
+    }
+
+    /// Streams partial transcripts into `ChatPopoverViewModel` and feeds meaningful final utterances to `CognitiveEngine` (`L2`).
+    public func transcribeAndSubmitCapturedAudio(_ buffer: CapturedAudioBuffer) async {
+        defer {
+            activeTranscriptionTask = nil
+            statusBarController?.refresh()
+        }
+
+        guard let vm = chatPopoverController.activeViewModel else { return }
+        var latestTranscript = ""
+
+        do {
+            for try await segment in sttProvider.transcribeStream(audio: buffer, localeIdentifier: nil) {
+                if Task.isCancelled { return }
+                latestTranscript = segment.text
+                vm.updatePartialTranscript(segment.text)
+            }
+            if Task.isCancelled { return }
+            _ = vm.submitVoiceTranscript(latestTranscript, peakRMS: buffer.peakRMS)
+            if !vm.isSending {
+                _ = behaviorController.endExpressiveSession(immediate: false)
+            }
+        } catch let sttError as STTProviderError {
+            switch sttError {
+            case .permissionDenied(let message, let recoveryURL):
+                vm.setVoiceCaptureState(
+                    isCapturing: false,
+                    level: 0.0,
+                    recoveryMessage: message,
+                    recoveryURL: recoveryURL
+                )
+            case .emptyAudio, .cancelled:
+                vm.finishVoiceTranscriptionWithEmptyOrNoise()
+            case .recognizerUnavailable(let message), .transcriptionFailed(let message):
+                vm.finishVoiceTranscriptionWithEmptyOrNoise()
+                vm.setVoiceCaptureState(isCapturing: false, level: 0.0, recoveryMessage: message)
+            }
+            if !vm.isSending {
+                _ = behaviorController.endExpressiveSession(immediate: false)
+            }
+        } catch {
+            vm.finishVoiceTranscriptionWithEmptyOrNoise()
+            if !vm.isSending {
+                _ = behaviorController.endExpressiveSession(immediate: false)
+            }
+        }
+    }
+
+    /// Opens the anchored conversation popover beside ECHO.
+    public func openChatPopover() {
+        if !windowController.isVisible {
+            windowController.show()
+        }
+        chatPopoverController.open()
+    }
+
+    /// Closes the anchored conversation popover and returns ECHO to calm idle behavior.
+    public func closeChatPopover() {
+        chatPopoverController.close()
+    }
+
+    /// Toggles the anchored conversation popover beside ECHO.
+    public func toggleChatPopover() {
+        if chatPopoverController.isPopoverOpen {
+            closeChatPopover()
+        } else {
+            openChatPopover()
+        }
+    }
+
+    /// Synchronizes `EchoBehaviorController` expressive sessions to the active chat popover phase.
+    public func syncBehaviorToChatPhase(_ phase: ChatConversationPhase, talkIntensity: CGFloat?) {
+        switch phase {
+        case .idle:
+            _ = behaviorController.endExpressiveSession(immediate: false)
+        case .listening:
+            let animState = renderer.scene?.animationCoordinator.state
+            if animState != .animating(.interactionTapReact) {
+                _ = behaviorController.beginListening(allowDuringHover: true)
+            }
+        case .thinking:
+            _ = behaviorController.beginThinking(allowDuringHover: true)
+        case .talking:
+            _ = behaviorController.startTalking(intensity: talkIntensity ?? 0.52, allowDuringHover: true)
+        }
+        statusBarController?.refresh()
+        settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
     }
 
     public func openSettings(tab: SettingsTab = .presence) {
         settingsWindowController.open(tab: tab)
+    }
+
+    public func openBehaviourInspector() {
+        behaviourInspectorWindowController.open()
+    }
+
+    public func openMemoryInspector() {
+        memoryInspectorWindowController.open()
+    }
+
+    public func openKnowledgeCollections() {
+        knowledgeCollectionsWindowController.open()
+    }
+
+    public func openLearningHistory() {
+        learningHistoryWindowController.open()
+    }
+
+    public func openPersonalitySettings() {
+        personalitySettingsWindowController.open()
+    }
+
+    public func openPerceptionSettings() {
+        perceptionOnboardingWindowController.open()
+    }
+
+    /// Updates the unmistakable visual `"Perceiving"` indicator on both character rig and tray (`PHASE-M M4`).
+    public func setPerceivingIndicatorActive(_ active: Bool) {
+        isPerceivingActive = active
+        renderer.scene?.animationCoordinator.setPerceivingActive(active)
+        statusBarController?.refresh()
+        onPerceivingStateChanged?(active)
+    }
+
+    /// Reads Tier 0 foreground app metadata strictly on demand through `PerceptionGate` (`M2`, audited `M4`).
+    public func captureOnDemandTier0Context() async -> PerceptionReadOutcome<Tier0AppContextSnapshot> {
+        let outcome = await appContextProvider.readCurrentContext()
+        let frontmost = await frontmostAppProvider.currentFrontmostApplication()
+        switch outcome {
+        case .captured(let snapshot):
+            recordPerceptionAudit(
+                tier: .tier0AppMetadata,
+                appName: snapshot.applicationName ?? frontmost?.localizedName,
+                bundleIdentifier: snapshot.bundleIdentifier ?? frontmost?.bundleIdentifier,
+                outcome: .captured
+            )
+        default:
+            recordPerceptionAudit(
+                tier: .tier0AppMetadata,
+                appName: frontmost?.localizedName,
+                bundleIdentifier: frontmost?.bundleIdentifier,
+                outcome: mapAuditOutcome(from: outcome)
+            )
+        }
+        return outcome
+    }
+
+    /// Reads secret-redacted Tier 1 focused window title & selection strictly on demand through `PerceptionGate` (`M2`, `M4`).
+    public func captureOnDemandTier1Context() async -> PerceptionReadOutcome<Tier1AXContextSnapshot> {
+        setPerceivingIndicatorActive(true)
+        defer { setPerceivingIndicatorActive(false) }
+
+        let outcome = await axContextReader.captureFocusedContext()
+        let frontmost = await frontmostAppProvider.currentFrontmostApplication()
+        switch outcome {
+        case .captured(let snapshot):
+            recordPerceptionAudit(
+                tier: .tier1AccessibilityText,
+                appName: snapshot.applicationName ?? frontmost?.localizedName,
+                bundleIdentifier: snapshot.bundleIdentifier ?? frontmost?.bundleIdentifier,
+                outcome: .captured,
+                redactionCount: snapshot.redactionCount
+            )
+        default:
+            recordPerceptionAudit(
+                tier: .tier1AccessibilityText,
+                appName: frontmost?.localizedName,
+                bundleIdentifier: frontmost?.bundleIdentifier,
+                outcome: mapAuditOutcome(from: outcome)
+            )
+        }
+        return outcome
+    }
+
+    /// Captures one frame and runs secret-redacted local Apple `Vision` OCR strictly on demand (`M3`, `M4`).
+    public func captureOnDemandTier2Context() async -> PerceptionReadOutcome<Tier2ScreenContextSnapshot> {
+        setPerceivingIndicatorActive(true)
+        defer { setPerceivingIndicatorActive(false) }
+
+        let outcome = await screenContextReader.captureScreenOCRContext()
+        let frontmost = await frontmostAppProvider.currentFrontmostApplication()
+        switch outcome {
+        case .captured(let snapshot):
+            recordPerceptionAudit(
+                tier: .tier2ScreenCapture,
+                appName: snapshot.applicationName ?? frontmost?.localizedName,
+                bundleIdentifier: snapshot.bundleIdentifier ?? frontmost?.bundleIdentifier,
+                outcome: .captured,
+                redactionCount: snapshot.redactionCount
+            )
+        default:
+            recordPerceptionAudit(
+                tier: .tier2ScreenCapture,
+                appName: frontmost?.localizedName,
+                bundleIdentifier: frontmost?.bundleIdentifier,
+                outcome: mapAuditOutcome(from: outcome)
+            )
+        }
+        return outcome
+    }
+
+    /// Captures and encodes a cropped/downscaled RAM JPEG strictly under dual opt-in + per-request consent (`PHASE-M M4`).
+    public func captureOnDemandMultimodalImage(
+        perRequestConsent: Bool,
+        cropNormalizedRect: CGRect? = nil,
+        maxDimension: Int = 1024,
+        jpegQuality: Double = 0.72
+    ) async -> PerceptionReadOutcome<Tier2MultimodalImagePayload> {
+        setPerceivingIndicatorActive(true)
+        defer { setPerceivingIndicatorActive(false) }
+
+        let settingsOptIn = settingsStore.settings.isPerceptionMultimodalConsentEnabled
+        let outcome = await screenContextReader.captureConsentedMultimodalImage(
+            settingsOptInEnabled: settingsOptIn,
+            perRequestConsent: perRequestConsent,
+            cropNormalizedRect: cropNormalizedRect,
+            maxDimension: maxDimension,
+            jpegQuality: jpegQuality
+        )
+        let frontmost = await frontmostAppProvider.currentFrontmostApplication()
+        switch outcome {
+        case .captured(let payload):
+            recordPerceptionAudit(
+                tier: .tier2ScreenCapture,
+                appName: payload.applicationName ?? frontmost?.localizedName,
+                bundleIdentifier: payload.bundleIdentifier ?? frontmost?.bundleIdentifier,
+                outcome: .captured,
+                usedMultimodalImage: true
+            )
+        default:
+            recordPerceptionAudit(
+                tier: .tier2ScreenCapture,
+                appName: frontmost?.localizedName,
+                bundleIdentifier: frontmost?.bundleIdentifier,
+                outcome: mapAuditOutcome(from: outcome),
+                usedMultimodalImage: true
+            )
+        }
+        return outcome
+    }
+
+    private func mapAuditOutcome<Snapshot>(from outcome: PerceptionReadOutcome<Snapshot>) -> PerceptionAuditOutcome {
+        switch outcome {
+        case .captured:
+            return .captured
+        case .blocked(let decision):
+            switch decision.blockReason {
+            case .denylistedApplication, .privateWindowDetected:
+                return .blockedByDenylist
+            case .tierDisabled, .none:
+                return .blockedByUserSetting
+            case .multimodalConsentRequired:
+                return .blockedByConsent
+            case .permissionDenied:
+                return .blockedByTCC
+            }
+        case .timedOut:
+            return .timedOut
+        case .unavailable:
+            return .unavailable
+        }
+    }
+
+    private func recordPerceptionAudit(
+        tier: PerceptionTier,
+        appName: String?,
+        bundleIdentifier: String?,
+        outcome: PerceptionAuditOutcome,
+        usedMultimodalImage: Bool = false,
+        redactionCount: Int = 0
+    ) {
+        let entry = perceptionAuditLog.record(
+            PerceptionAuditEntry(
+                tier: tier,
+                appName: appName,
+                bundleIdentifier: bundleIdentifier,
+                outcome: outcome,
+                usedMultimodalImage: usedMultimodalImage,
+                redactionCount: redactionCount
+            )
+        )
+        if sidecarSupervisor.connectionState == .healthy {
+            let client = sidecarSupervisor.udsClient
+            let request = BridgePerceptionAuditEventRequest(
+                eventId: entry.id,
+                timestamp: entry.timestamp,
+                tier: entry.tier,
+                appName: entry.appName,
+                bundleIdentifier: entry.bundleIdentifier,
+                outcome: entry.outcome.rawValue,
+                usedMultimodalImage: entry.usedMultimodalImage,
+                redactionCount: entry.redactionCount
+            )
+            Task.detached(priority: .utility) {
+                _ = try? await client.recordPerceptionAuditEvent(request)
+            }
+        }
+    }
+
+    public func currentBehaviourInspectorSnapshot() -> BehaviourInspectorSnapshot {
+        let now = Date()
+        let arb = behaviorController.arbitrator
+        var remainingCooldowns: [BehaviourID: TimeInterval] = [:]
+        for (id, until) in arb.cooldownUntilByBehaviour where until > now {
+            remainingCooldowns[id] = until.timeIntervalSince(now)
+        }
+        let memoryDiag = (try? memoryCoordinator.reviewQueueDiagnostics()) ?? MemoryReviewDiagnostics(
+            pendingCount: 0,
+            maxPendingItems: memoryCoordinator.configuration.maxPendingReviewItems,
+            rejectedEnqueueCountSinceLaunch: memoryCoordinator.rejectedReviewEnqueueCountSinceLaunch
+        )
+        let activeCount = (try? memoryCoordinator.listMemories(includeArchived: false).count) ?? 0
+        let isDegradedMemory: Bool
+        switch memoryCoordinator.storeStatus {
+        case .persistentSQLite:
+            isDegradedMemory = false
+        case .ephemeralFallback:
+            isDegradedMemory = true
+        }
+        let animCoord = renderer.scene?.animationCoordinator
+        let animSummary = animCoord.map { "\($0.state) (\($0.posture.rawValue))" } ?? "detached"
+
+        return BehaviourInspectorSnapshot(
+            capturedAt: now,
+            presenceMode: behaviorController.mode,
+            currentDirective: arb.currentDirective,
+            activePostureIntent: behaviorController.activePostureIntent,
+            activeExpressionSession: behaviorController.activeExpressionSession,
+            isGreetingActive: behaviorController.isGreetingActive,
+            lastGreetTimestamp: behaviorController.lastGreetTimestamp,
+            cooldownUntil: behaviorController.cooldownUntil,
+            effectiveDecisionCadenceHz: behaviorController.effectiveDecisionCadenceHz,
+            safetyDecision: behaviorController.currentSafetyGateDecision,
+            isQuietModeEnabled: behaviorController.isQuietModeEnabled,
+            typingInactivitySeconds: behaviorController.currentTypingInactivitySeconds,
+            typingSuppressionWindow: behaviorController.safetyGateConfiguration.typingSuppressionWindow,
+            feasibilityResult: behaviorController.lastFeasibilityResult,
+            cooldownRemainingByBehaviour: remainingCooldowns,
+            internalState: behaviorController.internalState,
+            utilityBreakdown: behaviorController.lastUtilityBreakdown,
+            hysteresisResult: behaviorController.lastHysteresisResult,
+            hysteresisSwitchThreshold: behaviorController.arbitratorConfiguration.hysteresis.switchThreshold,
+            interruptionFrames: arb.interruptionStack.frames,
+            lastPopOutcome: arb.lastPopOutcome,
+            configLoadResult: behaviorController.configLoadResult,
+            isTelemetryEnabled: behaviorController.telemetryLogger.configuration.isEnabled,
+            telemetryPendingCount: behaviorController.telemetryLogger.pendingCount,
+            telemetryWrittenCount: behaviorController.telemetryLogger.writtenRecordCount,
+            telemetryLogPath: behaviorController.telemetryLogger.logFileURL?.path,
+            lastTelemetryOutcome: behaviorController.lastTelemetryRecord?.outcome,
+            desktopContext: behaviorController.currentContext,
+            contextRule: behaviorController.activeBehaviorRule,
+            activityState: behaviorController.currentActivityState,
+            isActivityMonitoringEnabled: activityMonitor.isMonitoring,
+            resolvedPolicy: behaviorController.activePresencePolicy,
+            personalityName: behaviorController.personalityCoordinator.profile.name,
+            personalityTraits: behaviorController.personalityCoordinator.profile.traits,
+            emotionalState: behaviorController.personalityCoordinator.currentEmotionalState,
+            isAutonomousEnabled: behaviorController.isAutonomousEnabled,
+            isWindowVisible: windowController.isVisible,
+            windowOrigin: windowController.panel?.frame.origin,
+            windowLevel: windowController.configuration.windowLevel,
+            windowScale: windowController.configuration.characterScale,
+            windowOpacity: windowController.configuration.windowOpacity,
+            renderPacingMode: renderer.currentPacingMode,
+            preferredFPS: renderer.currentPreferredFramesPerSecond,
+            isRendererPaused: renderer.isPaused,
+            animationSummary: animSummary,
+            activeMemoryCount: activeCount,
+            pendingReviewCount: memoryDiag.pendingCount,
+            isDegradedMemoryStore: isDegradedMemory,
+            backendConnectionState: sidecarSupervisor.connectionState,
+            backendChildPID: sidecarSupervisor.childPID,
+            backendConsecutiveFailures: sidecarSupervisor.consecutiveRestartFailures,
+            backendTotalRestarts: sidecarSupervisor.totalRestartCount,
+            backendCircuitBreakerOpen: sidecarSupervisor.isCircuitBreakerOpen,
+            backendErrorDescription: sidecarSupervisor.lastErrorDescription,
+            backendUptimeSeconds: sidecarSupervisor.lastHealth?.uptimeSeconds,
+            nnTelemetry: remoteNNScoreProvider?.currentTelemetrySnapshot()
+        )
     }
 
     @discardableResult
@@ -440,6 +1403,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             isApplyingSettings = true
             settingsStore.update { $0.personalityPreset = preset }
             isApplyingSettings = false
+        }
+        if !isSyncingPersonalityFromSidecar {
+            pushPresetToSidecarIfHealthy(preset)
         }
         statusBarController?.refresh()
     }
@@ -543,7 +1509,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             isReviewQueueAtCapacity: atCapacity,
             activePosture: behaviorController.activePostureIntent,
             activeExpressionSession: behaviorController.activeExpressionSession,
-            isGreetingActive: behaviorController.isGreetingActive
+            isGreetingActive: behaviorController.isGreetingActive,
+            backendConnectionState: sidecarSupervisor.connectionState,
+            backendRestartAttempts: sidecarSupervisor.consecutiveRestartFailures,
+            isBackendCircuitBreakerOpen: sidecarSupervisor.isCircuitBreakerOpen,
+            isChatPopoverOpen: chatPopoverController.isPopoverOpen,
+            isPerceivingActive: isPerceivingActive
         )
     }
 
@@ -565,9 +1536,23 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) {
         invalidateMaintenanceTimer()
         invalidateRenderDemotionTimer()
+        speechPlaybackCoordinator.interruptImmediately()
+        activeTranscriptionTask?.cancel()
+        activeTranscriptionTask = nil
+        pushToTalkHotkey.unregister()
+        isHotkeyRegistered = false
+        routeMonitor?.stopMonitoring()
+        audioSessionEngine.cancelSession()
         statusBarController?.shutdown()
         statusBarController = nil
+        chatPopoverController.close()
         settingsWindowController.close()
+        behaviourInspectorWindowController.close()
+        memoryInspectorWindowController.close()
+        knowledgeCollectionsWindowController.close()
+        learningHistoryWindowController.close()
+        personalitySettingsWindowController.close()
+        perceptionOnboardingWindowController.close()
 
         memoryCoordinator.shutdown()
         activityMonitor.shutdown()
@@ -577,6 +1562,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         movementController.shutdown()
         renderer.shutdown()
         windowController.close()
+        sidecarSupervisor.stopBlocking()
         lifecycleTracker.record(.willTerminate)
     }
 
@@ -616,13 +1602,159 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             onToggleMenuBarOnly: { [weak self] in
                 self?.settingsStore.update { $0.menuBarOnlyMode.toggle() }
             },
+            onToggleVoiceMute: { [weak self] in self?.toggleVoiceMute() },
             onOpenSettings: { [weak self] in self?.openSettings(tab: .presence) },
             onOpenMemoryReview: { [weak self] in self?.openSettings(tab: .memory) },
+            onOpenMemoryInspector: { [weak self] in self?.openMemoryInspector() },
+            onOpenKnowledgeCollections: { [weak self] in self?.openKnowledgeCollections() },
+            onOpenLearningHistory: { [weak self] in self?.openLearningHistory() },
+            onOpenPersonalitySettings: { [weak self] in self?.openPersonalitySettings() },
+            onOpenPerceptionSettings: { [weak self] in self?.openPerceptionSettings() },
+            onOpenBehaviourInspector: { [weak self] in self?.openBehaviourInspector() },
+            onReconnectBackend: { [weak self] in self?.sidecarSupervisor.resetCircuitBreakerAndRestart() },
+            onOpenChatPopover: { [weak self] in self?.toggleChatPopover() },
             onQuit: { [weak self] in self?.performQuit() }
         )
         statusBarController = StatusBarController(
             statusItem: statusItemProviderFactory(),
             handlers: handlers
+        )
+    }
+
+    private func makeBehaviourInspectorWindowController() -> BehaviourInspectorWindowController {
+        BehaviourInspectorWindowController(
+            viewModelFactory: { [weak self] in
+                guard let self else {
+                    fatalError("BehaviourInspectorWindowController outlived AppDelegate")
+                }
+                return BehaviourInspectorViewModel(
+                    snapshotProvider: { [weak self] in
+                        self?.currentBehaviourInspectorSnapshot() ?? BehaviourInspectorSnapshot()
+                    },
+                    onSetQuietMode: { [weak self] enabled in
+                        self?.behaviorController.setQuietModeEnabled(enabled)
+                    },
+                    onSetTelemetryEnabled: { [weak self] enabled in
+                        self?.behaviorController.setTelemetryEnabled(enabled)
+                    },
+                    onFlushTelemetry: { [weak self] in
+                        self?.behaviorController.flushTelemetry() ?? 0
+                    },
+                    onEvaluateStepNow: { [weak self] in
+                        self?.behaviorController.evaluateNextBehaviorStep()
+                    },
+                    onReloadConfig: { [weak self] in
+                        guard let self else {
+                            return BehaviourConfigLoader.loadDefault()
+                        }
+                        if let customURL = self.behaviourConfigURL {
+                            return self.behaviorController.reloadBehaviourConfiguration(fromFileURL: customURL)
+                        }
+                        return self.behaviorController.reloadBehaviourConfiguration()
+                    },
+                    onReconnectBackend: { [weak self] in
+                        self?.sidecarSupervisor.resetCircuitBreakerAndRestart()
+                    }
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makeMemoryInspectorWindowController() -> MemoryInspectorWindowController {
+        let client = sidecarSupervisor.udsClient
+        return MemoryInspectorWindowController(
+            viewModelFactory: { [weak self] in
+                MemoryInspectorViewModel(
+                    client: client,
+                    backendStateProvider: { [weak self] in
+                        self?.sidecarSupervisor.connectionState ?? .offline
+                    }
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makeKnowledgeCollectionsWindowController() -> KnowledgeCollectionsWindowController {
+        let client = sidecarSupervisor.udsClient
+        return KnowledgeCollectionsWindowController(
+            viewModelFactory: {
+                KnowledgeCollectionsViewModel(client: client)
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makeLearningHistoryWindowController() -> LearningHistoryWindowController {
+        let client = sidecarSupervisor.udsClient
+        return LearningHistoryWindowController(
+            viewModelFactory: { [weak self] in
+                LearningHistoryViewModel(
+                    client: client,
+                    onActiveDeltasUpdated: { [weak self] deltas in
+                        self?.behaviorController.applyPolicyDeltas(
+                            deltas.map { $0.toBehaviourPolicyDelta() }
+                        )
+                    }
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makePersonalitySettingsWindowController() -> PersonalitySettingsWindowController {
+        let client = sidecarSupervisor.udsClient
+        return PersonalitySettingsWindowController(
+            viewModelFactory: { [weak self] in
+                PersonalitySettingsViewModel(
+                    client: client,
+                    internalStateProvider: { [weak self] in
+                        self?.behaviorController.internalState ?? InternalState()
+                    },
+                    onPersonalityApplied: { [weak self] response in
+                        self?.applyPersonalityUpdateFromSidecar(
+                            presetID: response.profile.preset,
+                            priors: response.priors.toDomainPriors()
+                        )
+                    }
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makePerceptionOnboardingWindowController() -> PerceptionOnboardingWindowController {
+        PerceptionOnboardingWindowController(
+            viewModelFactory: { [weak self] in
+                guard let self else {
+                    fatalError("PerceptionOnboardingWindowController outlived AppDelegate")
+                }
+                return PerceptionOnboardingViewModel(
+                    settingsStore: self.settingsStore,
+                    perceptionGate: self.perceptionGate,
+                    auditLog: self.perceptionAuditLog
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
         )
     }
 
@@ -636,6 +1768,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     initialTab: tab,
                     settingsStore: self.settingsStore,
                     memoryCoordinator: self.memoryCoordinator,
+                    keychainStore: self.keychainStore,
                     onRepositionDefaultAction: { [weak self] in self?.repositionToDefault() },
                     onClearSavedOriginAction: { [weak self] in self?.clearSavedWindowOrigin() },
                     onRunMaintenanceAction: { [weak self] in
@@ -652,6 +1785,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     onUpdatePreviewTalkIntensityAction: { [weak self] intensity in
                         self?.updatePreviewTalkingIntensity(intensity) ?? false
+                    },
+                    onCognitiveConfigChangedAction: { [weak self] _, clearKey in
+                        self?.syncCognitiveConfigToSidecar(clearKey: clearKey)
+                    },
+                    onOpenPersonalitySettingsAction: { [weak self] in
+                        self?.openPersonalitySettings()
+                    },
+                    onOpenPerceptionSettingsAction: { [weak self] in
+                        self?.openPerceptionSettings()
                     }
                 )
             },
@@ -659,6 +1801,95 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
             }
+        )
+    }
+
+    private func makeApprovalSheetWindowController() -> ApprovalSheetWindowController {
+        let client = sidecarSupervisor.udsClient
+        let handler = approvalSubmitHandler ?? { request in
+            try await client.submitAgentApproval(request)
+        }
+        return ApprovalSheetWindowController(
+            viewModelFactory: { request in
+                ApprovalSheetViewModel(
+                    initialRequest: request,
+                    submitHandler: handler
+                )
+            },
+            activationHandler: settingsActivationHandler ?? { window in
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        )
+    }
+
+    private func makeChatPopoverController() -> ChatPopoverController {
+        let client = sidecarSupervisor.udsClient
+        let fallbackStreamHandler: ChatPopoverViewModel.StreamHandler = { request in
+            client.streamCognitiveChat(request)
+        }
+        let fallbackCancelHandler: ChatPopoverViewModel.CancelHandler = { requestId in
+            try await client.cancelCognitiveChat(requestId: requestId)
+        }
+        let resolvedStream = chatStreamHandler ?? fallbackStreamHandler
+        let resolvedCancel = chatCancelHandler ?? fallbackCancelHandler
+        let resolvedActivation: (NSPanel) -> Void
+        if let chatPopoverActivationHandler {
+            resolvedActivation = chatPopoverActivationHandler
+        } else if let settingsActivationHandler {
+            resolvedActivation = { panel in settingsActivationHandler(panel) }
+        } else {
+            resolvedActivation = { panel in
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+            }
+        }
+
+        return ChatPopoverController(
+            viewModelFactory: { [weak self] initialTurns, onTurnsChanged in
+                ChatPopoverViewModel(
+                    initialTurns: initialTurns,
+                    streamHandler: resolvedStream,
+                    cancelHandler: resolvedCancel,
+                    onPhaseChanged: { [weak self] phase, intensity in
+                        self?.syncBehaviorToChatPhase(phase, talkIntensity: intensity)
+                    },
+                    systemPromptProvider: { [weak self] in
+                        let preset = self?.settingsStore.settings.personalityPreset.rawValue ?? "balanced"
+                        return "You are ECHO, a calm, observant macOS desktop companion in \(preset) mode. Keep responses clear, warm, and concise."
+                    },
+                    onTurnsChanged: onTurnsChanged,
+                    onVoiceToggleHandler: { [weak self] in
+                        await self?.toggleVoiceCapture()
+                    },
+                    onSpeakSentence: { [weak self] sentence in
+                        guard let self,
+                              self.isVoiceOutputEnabled,
+                              self.settingsStore.settings.isVoiceEnabled,
+                              !self.settingsStore.settings.isVoiceMuted else {
+                            return
+                        }
+                        self.speechPlaybackCoordinator.enqueue(sentence: sentence)
+                    },
+                    onInterruptSpeech: { [weak self] in
+                        self?.speechPlaybackCoordinator.interruptImmediately()
+                    }
+                )
+            },
+            anchorWindowProvider: { [weak self] in
+                self?.windowController.panel
+            },
+            anchorFrameProvider: { [weak self] in
+                self?.windowController.panel?.frame
+            },
+            activationHandler: resolvedActivation,
+            onVisibilityChanged: { [weak self] isVisible in
+                if !isVisible {
+                    self?.cancelVoiceCapture()
+                }
+                self?.statusBarController?.refresh()
+            },
+            installLocalEventMonitors: installPopoverEventMonitors
         )
     }
 
@@ -670,6 +1901,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = try? self?.runMaintenanceNow()
             }
         }
+        timer.tolerance = min(interval * 0.2, 60.0)
         maintenanceTimer = timer
     }
 

@@ -1,0 +1,268 @@
+"""Structured LLM/explicit agent `Planner` and `ToolSelector` (`PHASE-N N3`)."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from echo_core.cognitive.router import ModelTierRouter
+from echo_core.cognitive.types import ChatMessage, ChatRole, LLMRequestConfig, ModelTier
+from echo_core.security.gate import SecurityGate, SecurityGateError
+from echo_core.tools.registry import ToolRegistry, ToolRegistryError, ToolSpec
+from echo_core.tools.types import RiskTier
+
+_JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+
+class PlannerError(RuntimeError):
+    """Raised when planning fails, LLM returns invalid JSON, or tools/args fail validation."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedStep:
+    """Validated step inside a `TaskPlan` ready for `TaskStore` queueing."""
+
+    title: str
+    tool_name: str
+    tool_args: dict[str, Any] = field(default_factory=dict)
+    risk_tier: RiskTier = RiskTier.READ_ONLY
+    expected_output_keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TaskPlan:
+    """Validated multi-step plan produced by `Planner`."""
+
+    goal: str
+    steps: tuple[PlannedStep, ...]
+    rationale: str = ""
+    used_llm: bool = False
+
+
+class ToolSelector:
+    """Selects relevant registered tools and exports compact schemas for planning."""
+
+    def __init__(self, registry: ToolRegistry) -> None:
+        self.registry = registry
+
+    def select_candidates(
+        self,
+        goal: str,
+        *,
+        max_risk_tier: RiskTier | None = None,
+        limit: int = 8,
+    ) -> list[ToolSpec]:
+        specs = self.registry.list_specs(max_risk_tier=max_risk_tier)
+        if not specs:
+            return []
+        goal_tokens = {
+            tok for tok in re.findall(r"[a-z0-9]+", goal.lower()) if len(tok) >= 2
+        }
+
+        def _score(spec: ToolSpec) -> tuple[int, int, str]:
+            haystack = f"{spec.name.replace('.', ' ')} {spec.description}".lower()
+            overlap = sum(1 for tok in goal_tokens if tok in haystack)
+            return (-overlap, int(spec.risk_tier), spec.name)
+
+        ranked = sorted(specs, key=_score)
+        return ranked[: max(1, min(limit, len(ranked)))]
+
+
+class Planner:
+    """Turns a user goal (and registered tools) into a schema-verified `TaskPlan`."""
+
+    def __init__(
+        self,
+        *,
+        registry: ToolRegistry,
+        security_gate: SecurityGate,
+        router: ModelTierRouter | None = None,
+        max_steps: int = 8,
+    ) -> None:
+        self.registry = registry
+        self.security_gate = security_gate
+        self.router = router
+        self.selector = ToolSelector(registry)
+        self.max_steps = max(1, min(int(max_steps), 20))
+
+    async def build_plan(
+        self,
+        goal: str,
+        *,
+        explicit_steps: Sequence[PlannedStep | Mapping[str, Any]] | None = None,
+        tier: ModelTier | None = None,
+        max_risk_tier: RiskTier | None = None,
+    ) -> TaskPlan:
+        cleaned_goal = goal.strip()
+        if not cleaned_goal:
+            raise PlannerError("empty_goal", "Task goal must not be empty.")
+
+        if explicit_steps is not None:
+            raw_steps = [self._coerce_step(item) for item in explicit_steps]
+            validated = self._validate_steps(raw_steps)
+            return TaskPlan(
+                goal=cleaned_goal,
+                steps=validated,
+                rationale="Explicit step plan validated against ToolRegistry & SecurityGate.",
+                used_llm=False,
+            )
+
+        if self.router is None:
+            raise PlannerError(
+                "planner_unconfigured",
+                "Cognitive router is unavailable to plan automatic steps.",
+            )
+
+        candidates = self.selector.select_candidates(
+            cleaned_goal,
+            max_risk_tier=max_risk_tier,
+        )
+        if not candidates:
+            raise PlannerError(
+                "no_tools_available",
+                "No registered tools are available inside the requested risk tier.",
+            )
+
+        raw_text = await self._request_llm_plan(
+            goal=cleaned_goal,
+            candidates=candidates,
+            tier=tier or self.router.config.default_tier,
+        )
+        parsed_steps, rationale = self._parse_llm_plan(raw_text)
+        validated = self._validate_steps(parsed_steps)
+        return TaskPlan(
+            goal=cleaned_goal,
+            steps=validated,
+            rationale=rationale,
+            used_llm=True,
+        )
+
+    async def _request_llm_plan(
+        self,
+        *,
+        goal: str,
+        candidates: Sequence[ToolSpec],
+        tier: ModelTier,
+    ) -> str:
+        assert self.router is not None
+        tool_catalog = [spec.to_descriptor() for spec in candidates]
+        system_directive = (
+            "You are ECHO's deterministic task planner. Return STRICT JSON ONLY matching:\n"
+            '{"rationale": "<short string>", "steps": [{"title": "<short imperative>", '
+            '"tool_name": "<exact registered tool name>", "tool_args": {<exact schema args>}, '
+            '"expected_output_keys": []}]}\n'
+            f"Do not exceed {self.max_steps} steps. Only call tools from this catalog:\n"
+            f"{json.dumps(tool_catalog, ensure_ascii=False)}"
+        )
+        config = LLMRequestConfig(
+            tier=tier,
+            temperature=0.0,
+            max_tokens=900,
+            system_prompt=system_directive,
+        )
+        chunks: list[str] = []
+        async for chunk in self.router.stream_chat(
+            [ChatMessage(role=ChatRole.USER, content=f"Goal: {goal}")],
+            config=config,
+        ):
+            if chunk.delta_text:
+                chunks.append(chunk.delta_text)
+        return "".join(chunks).strip()
+
+    def _parse_llm_plan(self, raw_text: str) -> tuple[list[PlannedStep], str]:
+        cleaned = _JSON_FENCE_RE.sub("", raw_text.strip()).strip()
+        try:
+            payload = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise PlannerError(
+                "invalid_plan_json",
+                f"Planner returned non-JSON output: {exc}",
+            ) from exc
+        if not isinstance(payload, Mapping) or not isinstance(payload.get("steps"), list):
+            raise PlannerError(
+                "invalid_plan_structure",
+                "Planner JSON must contain a 'steps' array.",
+            )
+        steps_raw = payload["steps"]
+        if not steps_raw:
+            raise PlannerError("empty_plan", "Planner returned zero steps.")
+        if len(steps_raw) > self.max_steps:
+            raise PlannerError(
+                "plan_too_long",
+                f"Planner proposed {len(steps_raw)} steps (max {self.max_steps}).",
+            )
+        rationale = str(payload.get("rationale") or "").strip()[:320]
+        return [self._coerce_step(item) for item in steps_raw], rationale
+
+    @staticmethod
+    def _coerce_step(raw: PlannedStep | Mapping[str, Any]) -> PlannedStep:
+        if isinstance(raw, PlannedStep):
+            return raw
+        if not isinstance(raw, Mapping):
+            raise PlannerError("invalid_step_item", "Each planned step must be a JSON object.")
+        title = str(raw.get("title") or "").strip()
+        tool_name = str(raw.get("tool_name") or "").strip()
+        raw_args = raw.get("tool_args") or {}
+        if not isinstance(raw_args, Mapping):
+            raise PlannerError("invalid_step_args", "Step 'tool_args' must be a JSON object.")
+        expected = raw.get("expected_output_keys") or ()
+        if not isinstance(expected, Sequence) or isinstance(expected, (str, bytes)):
+            expected_tuple: tuple[str, ...] = ()
+        else:
+            expected_tuple = tuple(str(k) for k in expected if str(k).strip())
+        if not title or not tool_name:
+            raise PlannerError(
+                "invalid_step_item",
+                "Every step requires non-empty 'title' and 'tool_name'.",
+            )
+        return PlannedStep(
+            title=title[:240],
+            tool_name=tool_name,
+            tool_args=dict(raw_args),
+            expected_output_keys=expected_tuple,
+        )
+
+    def _validate_steps(self, steps: Sequence[PlannedStep]) -> tuple[PlannedStep, ...]:
+        if not steps:
+            raise PlannerError("empty_plan", "Task plan must include at least one step.")
+        if len(steps) > self.max_steps:
+            raise PlannerError(
+                "plan_too_long",
+                f"Task plan exceeds maximum step limit ({self.max_steps}).",
+            )
+        verified: list[PlannedStep] = []
+        for idx, step in enumerate(steps):
+            try:
+                validated = self.registry.validate_call(
+                    step.tool_name,
+                    step.tool_args,
+                    record_audit=False,
+                )
+                self.security_gate.inspect_and_check_containment(
+                    validated,
+                    record_blocked_audit=False,
+                )
+            except (ToolRegistryError, SecurityGateError) as exc:
+                raise PlannerError(
+                    getattr(exc, "code", "invalid_planned_step"),
+                    f"Planned step {idx} ('{step.tool_name}') rejected: {exc}",
+                ) from exc
+
+            verified.append(
+                PlannedStep(
+                    title=step.title,
+                    tool_name=validated.spec.name,
+                    tool_args=validated.validated_input.model_dump(),
+                    risk_tier=validated.spec.risk_tier,
+                    expected_output_keys=step.expected_output_keys,
+                )
+            )
+        return tuple(verified)

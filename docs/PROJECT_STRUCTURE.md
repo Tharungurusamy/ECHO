@@ -31,28 +31,30 @@ ECHO/
 │   ├── EchoPlatform/                  #   [Phase 1+] Cursor/idle/display monitors; later Audio/Voice, AX, ScreenCaptureKit, Keychain
 │   ├── EchoBehaviour/                 #   [Phase 2] BehaviourEngine, InternalState, priorities, cooldowns, guardrails
 │   └── EchoBridge/                    #   [Phase 3] UDS HTTP/SSE/WS client, Python sidecar supervisor, versioned DTOs
-├── Tests/                             # [Phase 1+] Swift Testing suites (using Testing.framework, no XCTest)
-│   ├── EchoPresenceTests/             #   [Phase 1] Display clamping, hit-testing, kinematics, animation state tests
-│   ├── EchoPlatformTests/             #   [Phase 1+] Settings serialization, permission policy checks
-│   ├── EchoBehaviourTests/            #   [Phase 2] Behaviour priority, hysteresis, internal state bounds tests
-│   └── EchoBridgeTests/               #   [Phase 3] IPC serialization, timeout, fallback & restart tests
-└── backend/                           # [Phase 3+] Isolated Python 3.11+ AI backend (echo_core)
-    ├── pyproject.toml                 #   uv/pip dependencies, Ruff/pytest config
+│   ├── Tests/                         # Swift Testing suites (using Testing.framework, no XCTest)
+│   ├── EchoAppTests/                  #   App lifecycle, Popover, Inspector, Onboarding, Approval, P1–P3 E2E/Perf/Security tests
+│   ├── EchoPresenceTests/             #   Display clamping, hit-testing, kinematics, animation, M4/L4/K2/J2/behaviour tests
+│   ├── EchoPlatformTests/             #   Keychain, Allowlist (`N4`), Voice (`L1`–`L4`), Perception (`M1`–`M3`) tests
+│   ├── EchoBehaviourTests/            #   Behaviour priority, hysteresis, internal state bounds, `E1`/`E4`/`K1` tests
+│   └── EchoBridgeTests/               #   IPC serialization, SSE/WS, timeout, fallback & restart tests
+└── backend/                           # Isolated Python 3.12.16 AI backend (echo_core, uv)
+    ├── pyproject.toml                 #   uv dependencies, Ruff/pytest config
+    ├── models/behaviour/v0.1.0/       #   Frozen feature_schema.json, manifest.json, metrics.json, model.pt, scaler.json
     ├── echo_core/
-    │   ├── server/                    #   [Phase 3] FastAPI app, UDS runner, health, WS /v1/events, parent watchdog
-    │   ├── storage/                   #   [Phase 3+] SQLite connection manager, WAL migrations, repository helpers
-    │   ├── behaviour_nn/              #   [Phase 3] Feature schema, PyTorch MLP, dataset builder, trainer, eval, inference
-    │   ├── models/                    #   [Phase 3] Versioned NN checkpoints & manifests (or top-level App Support ref)
-    │   ├── cognitive/                 #   [Phase 4] LLMProvider adapters, router, prompt builder, streaming controller
-    │   ├── memory/                    #   [Phase 4] 5-tier memory manager (short-term, episodic, semantic, pref, procedural)
-    │   ├── personality/               #   [Phase 4] Personality trait profiles, style prompt & behaviour prior export
-    │   ├── rag/                       #   [Phase 5] Ingestion, parsers, chunker, embedder, FTS5+vector hybrid search
-    │   ├── learning/                  #   [Phase 5] Rapid Learning engine, feedback classifier, policy deltas, rollback log
-    │   ├── voice/                     #   [Phase 6] Optional Python STT/TTS provider adapters
-    │   ├── perception/                #   [Phase 7] Sanitized context normalization & vision prompt helpers
-    │   ├── security/                  #   [Phase 7–8] Risk-tier policy gate, allowlists, token verification, audit
-    │   ├── tools/                     #   [Phase 8] Tool registry, Pydantic schemas, sandboxed executors
-    │   └── agents/                    #   [Phase 8] TaskManager, Planner, TaskStateMachine, Verifier, Reporter
+    │   ├── config.py, logging_utils.py
+    │   ├── server/                    #   FastAPI app, UDS runner, health, WS /v1/events, parent watchdog
+    │   ├── storage/                   #   SQLite connection manager, WAL migrations v1–v9, helpers
+    │   ├── behaviour_nn/              #   Schema, dataset, PyTorch MLP, trainer, eval, inference, sim/, bandits/
+    │   ├── cognitive/                 #   LLMProvider adapters, router, prompt builder, resilience, SSE cancel
+    │   ├── memory/                    #   5-type memory manager (short-term, episodic, semantic, pref, procedural)
+    │   ├── personality/               #   8D PersonalityProfile, starter presets, prompt translator & engine
+    │   ├── rag/                       #   Ingestion, parsers, chunker, PyTorch embedder, FTS5+vector RRF search, eval
+    │   ├── learning/                  #   Rapid Learning engine, feedback classifier, policy deltas, rollback log
+    │   ├── voice/                     #   STT/TTS provider adapters (`/v1/voice/transcribe`, `/v1/voice/synthesize`)
+    │   ├── perception/                #   Metadata-only `PerceptionAuditStore` (`/v1/perception/audit`)
+    │   ├── security/                  #   Risk-tier policy gate, allowlists, HMAC approval tokens, audit
+    │   ├── tools/                     #   Tool registry, Pydantic schemas, sandboxed built-in executors
+    │   └── agents/                    #   TaskManager, Planner, TaskStateMachine, Verifier, Reporter, ExecutionEngine
     └── tests/                         # [Phase 3+] pytest suites (unit, mock LLM, memory, RAG, safety gates)
 ```
 
@@ -90,14 +92,12 @@ All mutable user data, databases, sockets, logs, and trained personal checkpoint
 
 ```text
 ~/Library/Application Support/ECHO/
-├── config/               # User preferences, personality profile, allowlists
 ├── db/
-│   ├── echo.db           # SQLite WAL: memory, learning_events, tasks, tool_audit, telemetry
-│   └── rag.db            # SQLite WAL + FTS5 + vector index data
-├── models/               # Active & archived Behaviour NN bundles (vX.Y.Z/)
+│   └── echo.db           # SQLite WAL (v1–v9): memory, RAG FTS5+vectors, learning_events, tasks, tool_audit, telemetry
+├── models/               # Archived / fine-tuned Behaviour NN bundles
 ├── run/
-│   └── echo.sock         # chmod 0600 Unix Domain Socket (ephemeral per run)
-└── logs/                 # Rotating structured logs (redacted of secrets/PII)
+│   └── echo.sock         # chmod 0600 Unix Domain Socket (ephemeral per run, 0700 parent dir)
+└── logs/                 # chmod 0700 / 0600 rotating structured logs (redacted of secrets/PII)
 ```
 
 Secrets (LLM API keys, optional speech API keys) live exclusively in **macOS Keychain**, never in JSON/SQLite files.

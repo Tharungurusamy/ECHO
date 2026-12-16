@@ -57,13 +57,13 @@ public final class EchoInteractionController {
             onInteractionEvent?(.hoverChanged(isHovering: true))
 
         case .hoverExited:
-            if isHovering {
-                isHovering = false
-                onInteractionEvent?(.hoverChanged(isHovering: false))
-            }
             resetGazeIfNeeded()
             if state == .hovering || state == .tapReacting {
                 state = .idle
+            }
+            if isHovering {
+                isHovering = false
+                onInteractionEvent?(.hoverChanged(isHovering: false))
             }
 
         case .cursorMoved(let inScenePoint, _):
@@ -183,14 +183,15 @@ public final class EchoInteractionController {
 
     private func resetInteractionState() {
         let wasDragging = (state == .dragging)
+        let wasHovering = isHovering
         hasExceededDragThreshold = false
         accumulatedDelta = .zero
-        if isHovering {
-            isHovering = false
-            onInteractionEvent?(.hoverChanged(isHovering: false))
-        }
+        isHovering = false
         resetGazeIfNeeded()
         state = .idle
+        if wasHovering {
+            onInteractionEvent?(.hoverChanged(isHovering: false))
+        }
         if wasDragging {
             onInteractionEvent?(.dragEnded)
         }

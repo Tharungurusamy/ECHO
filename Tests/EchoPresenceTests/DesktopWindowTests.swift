@@ -229,4 +229,42 @@ struct DesktopWindowTests {
             #expect(Self.primaryScreen.visibleFrame.contains(recoveredFrame))
         }
     }
+
+    @Test("ScreenGeometry.anchoredPopoverOrigin repositions near screen edges and multi-display negative coordinates without clipping")
+    func anchoredPopoverOriginStaysInsideScreenEdgesAndNegativeMonitor() {
+        let popoverSize = CGSize(width: 356, height: 416)
+        let visible = Self.primaryScreen.visibleFrame
+
+        // Bottom-right anchor prefers placing above ECHO, horizontally clamped inside visibleFrame.
+        let bottomRightAnchor = CGRect(x: visible.maxX - 250, y: visible.minY + 12, width: 240, height: 240)
+        let aboveOrigin = ScreenGeometry.anchoredPopoverOrigin(
+            for: popoverSize,
+            anchorFrame: bottomRightAnchor,
+            within: visible
+        )
+        let aboveRect = CGRect(origin: aboveOrigin, size: popoverSize)
+        #expect(visible.contains(aboveRect))
+        #expect(aboveOrigin.y >= bottomRightAnchor.maxY)
+
+        // Top-right anchor falls back below ECHO so it clears menu bar / notch area.
+        let topRightAnchor = CGRect(x: visible.maxX - 250, y: visible.maxY - 250, width: 240, height: 240)
+        let belowOrigin = ScreenGeometry.anchoredPopoverOrigin(
+            for: popoverSize,
+            anchorFrame: topRightAnchor,
+            within: visible
+        )
+        let belowRect = CGRect(origin: belowOrigin, size: popoverSize)
+        #expect(visible.contains(belowRect))
+        #expect(belowRect.maxY <= topRightAnchor.minY)
+
+        // Negative-coordinate secondary monitor stays fully contained inside secondary visibleFrame.
+        let secondaryVisible = Self.leftSecondaryScreen.visibleFrame
+        let secondaryEdgeAnchor = CGRect(x: secondaryVisible.minX + 4, y: secondaryVisible.minY + 20, width: 240, height: 240)
+        let secondaryOrigin = ScreenGeometry.anchoredPopoverOrigin(
+            for: popoverSize,
+            anchorFrame: secondaryEdgeAnchor,
+            within: secondaryVisible
+        )
+        #expect(secondaryVisible.contains(CGRect(origin: secondaryOrigin, size: popoverSize)))
+    }
 }

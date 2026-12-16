@@ -60,6 +60,7 @@ public enum BehaviorEvent: Sendable, Equatable {
     case postureRequested(BehaviorPostureDirective)
     case greetingRequested(reason: BehaviorGreetingReason)
     case listeningStarted
+    case listeningIntensityUpdated(intensity: CGFloat)
     case thinkingStarted
     case talkingStarted(intensity: CGFloat)
     case talkingIntensityUpdated(intensity: CGFloat)
@@ -88,6 +89,8 @@ public struct BehaviorConfiguration: Sendable, Equatable {
     public let maxListeningDuration: TimeInterval
     public let maxThinkingDuration: TimeInterval
     public let maxTalkingDuration: TimeInterval
+    /// Optional active decision-loop cadence (`2–5 Hz`, clamped `1.0...10.0 Hz`); `nil` preserves low-energy coalesced idle timers (`A14`).
+    public let decisionCadenceHz: Double?
 
     public init(
         minIdleDuration: TimeInterval = 5.0,
@@ -109,7 +112,8 @@ public struct BehaviorConfiguration: Sendable, Equatable {
         greetReturnAbsenceDuration: TimeInterval = 180.0,
         maxListeningDuration: TimeInterval = 45.0,
         maxThinkingDuration: TimeInterval = 60.0,
-        maxTalkingDuration: TimeInterval = 120.0
+        maxTalkingDuration: TimeInterval = 120.0,
+        decisionCadenceHz: Double? = nil
     ) {
         let clampedMinIdle = max(0.2, minIdleDuration)
         self.minIdleDuration = clampedMinIdle
@@ -146,5 +150,10 @@ public struct BehaviorConfiguration: Sendable, Equatable {
         self.maxTalkingDuration = maxTalkingDuration.isFinite
             ? min(600.0, max(1.0, maxTalkingDuration))
             : 120.0
+        if let decisionCadenceHz, decisionCadenceHz.isFinite {
+            self.decisionCadenceHz = min(max(1.0, decisionCadenceHz), 10.0)
+        } else {
+            self.decisionCadenceHz = nil
+        }
     }
 }

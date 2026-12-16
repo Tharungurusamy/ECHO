@@ -13,8 +13,10 @@ public final class EchoActivityMonitor {
     public var currentState: ActivityState { snapshot.activityState }
     public var hasScheduledTimer: Bool { pollingTimer != nil }
     public var onActivityEvent: ((ActivityEvent) -> Void)?
+    public var onSnapshotUpdated: ((ActivitySnapshot) -> Void)?
 
     private let inactivityProvider: @Sendable () -> TimeInterval?
+    private let typingAgeProvider: @Sendable () -> TimeInterval?
     private let nowProvider: @Sendable () -> Date
     private let workspaceNotificationCenter: NotificationCenter
 
@@ -27,11 +29,13 @@ public final class EchoActivityMonitor {
     public init(
         configuration: ActivityConfiguration = ActivityConfiguration(),
         inactivityProvider: (@Sendable () -> TimeInterval?)? = nil,
+        typingAgeProvider: (@Sendable () -> TimeInterval?)? = nil,
         nowProvider: @escaping @Sendable () -> Date = Date.init,
         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
         self.configuration = configuration
         self.inactivityProvider = inactivityProvider ?? { EchoActivityMonitor.systemInactivitySeconds() }
+        self.typingAgeProvider = typingAgeProvider ?? { EchoActivityMonitor.systemTypingInactivitySeconds() }
         self.nowProvider = nowProvider
         self.workspaceNotificationCenter = workspaceNotificationCenter
     }
@@ -69,6 +73,7 @@ public final class EchoActivityMonitor {
         isSessionLocked = false
 
         snapshot = .unavailable
+        onSnapshotUpdated?(snapshot)
         if previousState != .unknown {
             onActivityEvent?(.stateChanged(from: previousState, to: .unknown))
         }
@@ -136,6 +141,7 @@ public final class EchoActivityMonitor {
 
         let sleeping = isSystemSleeping || isScreenAsleep
         let rawInactivity = (sleeping || isSessionLocked) ? nil : inactivityProvider()
+        let rawTypingAge = (sleeping || isSessionLocked) ? nil : typingAgeProvider()
         let nextState = ActivityClassifier.classify(
             inactivityDuration: rawInactivity,
             isLocked: isSessionLocked,
@@ -151,9 +157,11 @@ public final class EchoActivityMonitor {
         snapshot = ActivitySnapshot(
             activityState: nextState,
             inactivityDuration: rawInactivity,
+            typingInactivityDuration: rawTypingAge,
             lastStateTransitionTimestamp: transitionTimestamp,
             isActivityAvailable: nextState != .unknown
         )
+        onSnapshotUpdated?(snapshot)
 
         if nextState != previousState {
             onActivityEvent?(.stateChanged(from: previousState, to: nextState))
@@ -214,7 +222,7 @@ public final class EchoActivityMonitor {
             return
         }
 
-        pollingTimer = Timer.scheduledTimer(
+        let timer = Timer.scheduledTimer(
             withTimeInterval: configuration.monitoringInterval,
             repeats: true
         ) { [weak self] _ in
@@ -222,6 +230,8 @@ public final class EchoActivityMonitor {
                 _ = self?.refreshActivityState()
             }
         }
+        timer.tolerance = configuration.monitoringInterval * 0.25
+        pollingTimer = timer
     }
 
     private func removeObserversAndTimers() {
@@ -237,6 +247,15 @@ public final class EchoActivityMonitor {
     public nonisolated static func systemInactivitySeconds() -> TimeInterval? {
         let anyEventType = CGEventType(rawValue: ~0) ?? .null
         let elapsed = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEventType)
+        guard elapsed.isFinite, elapsed >= 0 else {
+            return nil
+        }
+        return elapsed
+    }
+
+    /// Queries scalar seconds since the most recent keyboard key-down event without inspecting keys or text.
+    public nonisolated static func systemTypingInactivitySeconds() -> TimeInterval? {
+        let elapsed = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         guard elapsed.isFinite, elapsed >= 0 else {
             return nil
         }

@@ -1,0 +1,11 @@
+{
+  "name": "echo-engineering",
+  "author": "ECHO Project",
+  "description": "Single-agent engineering governance, management & permanent knowledge system, strict module/privacy invariants, and sequential 12-step workflows for ECHO.",
+  "rules": [
+    "./rules/AGENTS.md"
+  ],
+  "agents": [
+    "./agents/echo_principal_engineer.md"
+  ]
+}

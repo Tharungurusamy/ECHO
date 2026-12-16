@@ -89,6 +89,57 @@ public enum ScreenGeometry {
         return clampOrigin(rawOrigin, windowSize: windowSize, within: visible)
     }
 
+    /// Computes an anchored floating popover origin near `anchorFrame`, preferring above-centered,
+    /// falling back to below, left, or right, and always clamping within `visibleFrame`.
+    public static func anchoredPopoverOrigin(
+        for popoverSize: CGSize,
+        anchorFrame: CGRect,
+        within visibleFrame: CGRect,
+        spacing: CGFloat = 12.0
+    ) -> CGPoint {
+        let gap = spacing.isFinite ? max(0.0, spacing) : 12.0
+        let centeredX = anchorFrame.midX - (popoverSize.width / 2.0)
+        let centeredY = anchorFrame.midY - (popoverSize.height / 2.0)
+
+        let candidates: [CGPoint] = [
+            CGPoint(x: centeredX, y: anchorFrame.maxY + gap),
+            CGPoint(x: centeredX, y: anchorFrame.minY - popoverSize.height - gap),
+            CGPoint(x: anchorFrame.minX - popoverSize.width - gap, y: centeredY),
+            CGPoint(x: anchorFrame.maxX + gap, y: centeredY),
+        ]
+
+        if !visibleFrame.isEmpty {
+            for candidate in candidates {
+                let candidateRect = CGRect(origin: candidate, size: popoverSize)
+                if visibleFrame.contains(candidateRect) {
+                    return candidate
+                }
+            }
+            let maxX = max(visibleFrame.minX, visibleFrame.maxX - popoverSize.width)
+            let clampedX = min(max(centeredX, visibleFrame.minX), maxX)
+            let aboveAdjusted = CGPoint(x: clampedX, y: anchorFrame.maxY + gap)
+            if visibleFrame.contains(CGRect(origin: aboveAdjusted, size: popoverSize)) {
+                return aboveAdjusted
+            }
+            let belowAdjusted = CGPoint(x: clampedX, y: anchorFrame.minY - popoverSize.height - gap)
+            if visibleFrame.contains(CGRect(origin: belowAdjusted, size: popoverSize)) {
+                return belowAdjusted
+            }
+            let maxY = max(visibleFrame.minY, visibleFrame.maxY - popoverSize.height)
+            let clampedY = min(max(centeredY, visibleFrame.minY), maxY)
+            let leftAdjusted = CGPoint(x: anchorFrame.minX - popoverSize.width - gap, y: clampedY)
+            if visibleFrame.contains(CGRect(origin: leftAdjusted, size: popoverSize)) {
+                return leftAdjusted
+            }
+            let rightAdjusted = CGPoint(x: anchorFrame.maxX + gap, y: clampedY)
+            if visibleFrame.contains(CGRect(origin: rightAdjusted, size: popoverSize)) {
+                return rightAdjusted
+            }
+        }
+
+        return clampOrigin(candidates[0], windowSize: popoverSize, within: visibleFrame)
+    }
+
     /// Selects the primary display, falling back to the first available descriptor.
     public static func primaryScreen(from screens: [ScreenDescriptor]) -> ScreenDescriptor? {
         screens.first(where: \.isPrimary) ?? screens.first

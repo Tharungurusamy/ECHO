@@ -73,6 +73,7 @@ public final class CharacterHeadNode: SKNode {
     public let shell: SKShapeNode
     public let visor: SKShapeNode
     public let face: CharacterFaceNode
+    public let perceptionBadge: SKShapeNode
 
     public init(configuration: CharacterAppearanceConfiguration) {
         self.shell = SKShapeNode(
@@ -84,6 +85,7 @@ public final class CharacterHeadNode: SKNode {
             cornerRadius: configuration.visorCornerRadius
         )
         self.face = CharacterFaceNode(configuration: configuration)
+        self.perceptionBadge = SKShapeNode(circleOfRadius: 4.5)
 
         super.init()
         name = "echo.head"
@@ -114,5 +116,19 @@ public final class CharacterHeadNode: SKNode {
         face.position = CGPoint(x: 0, y: -1.5)
         face.zPosition = 3
         addChild(face)
+
+        perceptionBadge.name = "echo.head.perception_badge"
+        perceptionBadge.fillColor = configuration.accentColor
+        perceptionBadge.strokeColor = .white.withAlphaComponent(0.92)
+        perceptionBadge.lineWidth = 1.1
+        perceptionBadge.glowWidth = 2.0
+        perceptionBadge.position = CGPoint(
+            x: (configuration.visorSize.width * 0.5) - 7.0,
+            y: (configuration.visorSize.height * 0.5) - 7.0
+        )
+        perceptionBadge.zPosition = 4
+        perceptionBadge.isHidden = true
+        perceptionBadge.alpha = 0.0
+        addChild(perceptionBadge)
     }
 }

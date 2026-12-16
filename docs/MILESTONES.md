@@ -284,187 +284,151 @@ Every milestone follows the mandatory 10-step workflow:
 ## PHASE-D — Behaviour Engine
 
 ### `D1` — Behaviour State Model, Priority Hierarchy & Hard Safety Gates
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-024`)
 - **Objective:** Establish the `EchoBehaviour` module, behaviour taxonomy, priority tiers, and hard unobtrusiveness gates.
-- **Detailed Tasks:**
-  1. Create `Sources/EchoBehaviour/` module in `Package.swift` (pure Swift, zero AppKit rendering imports).
-  2. Define `BehaviourID` (`idle`, `look_around`, `wander`, `sit`, `sleep`, `greet`, `listen`, `think`, `talk`, `work_focus`), `BehaviourDirective`, and `PriorityTier`.
-  3. Implement Stage 1 Hard Safety Gates (`CGEventSource` user typing/activity recency suppression, Quiet Mode, dragging/voice override).
-- **Files / Modules Affected:** `Package.swift`, `Sources/EchoBehaviour/`, `Sources/EchoPlatform/Activity/`, `Tests/EchoBehaviourTests/`.
-- **Dependencies:** `C4`.
-- **Expected Result:** Pure Swift behaviour model and hard safety rules verified independently of UI.
-- **Testing Approach:** Swift Testing asserting typing/quiet/drag overrides block autonomous wandering and cursor reactions.
-- **Acceptance Criteria:** `EchoBehaviour` compiles with zero `AppKit` rendering dependencies; all safety gate tests pass.
-- **Completion Report:** Module boundary check + safety gate test results.
+- **Actual Implementation:**
+  1. Created pure-Swift `Sources/EchoBehaviour/` target in `Package.swift` (`Foundation` + `CoreGraphics` only — verified zero `AppKit`/`SpriteKit`/`SwiftUI` imports).
+  2. Implemented `BehaviourID` (`idle`, `look_around`, `wander`, `sit`, `sleep`, `greet`, `listen`, `think`, `talk`, `work_focus`), `BehaviourPriorityTier`, `BehaviourInterruptionPolicy`, `BehaviourDirective`, and `BehaviourValueNormalizer` (`Sources/EchoBehaviour/BehaviourModel.swift`).
+  3. Implemented Stage 1 `HardSafetyGate` (`Sources/EchoBehaviour/HardSafetyGate.swift`) enforcing window hidden, sleep, lock, user interaction, voice active, Quiet Mode (`setQuietModeEnabled`), and scalar typing recency suppression (`CGEventSource.secondsSinceLastEventType(..., eventType: .keyDown)` wired from `EchoActivityMonitor` via `onSnapshotUpdated` into `EchoBehaviorController` and `AppDelegate`).
+- **Verification:** `./scripts/verify.sh` passed **`117/117` tests across `17` suites** (`EchoBehaviourModuleTests` + `EchoBehaviorTests`), `0` compiler warnings, `CODESIGN_OK`.
 
 ### `D2` — `BehaviourController`, Cooldowns, Minimum Dwell, Hysteresis & Interruption Stack
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-025`)
 - **Objective:** Implement the deterministic arbitration loop preventing jitter, spam, and broken interruptions.
-- **Detailed Tasks:**
-  1. Implement `BehaviourController` running at configurable decision cadence (e.g., 2–5 Hz + immediate event triggers).
-  2. Implement Stage 2 Feasibility Mask (min-dwell timer, per-behaviour cooldowns, movement-enabled settings flag).
-  3. Implement Stage 4 Hysteresis threshold and interruption/resume stack (`greet`/`listen` interrupts `wander`/`sleep` and cleanly resumes or re-evaluates afterward).
-- **Files / Modules Affected:** `Sources/EchoBehaviour/`, `Tests/EchoBehaviourTests/`.
-- **Dependencies:** `D1`.
-- **Expected Result:** Stable, non-flickering behaviour timelines with deterministic interruption/resume.
-- **Testing Approach:** Simulated multi-minute clock tests verifying min-dwell, cooldown enforcement, hysteresis stability, and interruption stack push/pop.
-- **Acceptance Criteria:** Zero rapid state ping-pong under noisy simulated inputs; interrupted states resume/decay cleanly.
-- **Completion Report:** Simulated timeline trace + test pass summary.
+- **Actual Implementation:**
+  1. Implemented Stage 2 `FeasibilityMask` (`Sources/EchoBehaviour/FeasibilityMask.swift`) enforcing per-behaviour min-dwell timers, cooldown windows, movement/sleeping/cues settings toggles, and non-bypassable Stage 1 safety gates.
+  2. Implemented Stage 4 `HysteresisValidator` (`switchThreshold` anti-ping-pong stability) and depth-bounded `InterruptionResumeStack` (`HysteresisAndInterruption.swift`) distinguishing `.resumable` postures (`.sit`/`.sleep`), `.reevaluate` transient states (`.wander`), and `.expired` frames past `interruptionResumeMaxAge`.
+  3. Implemented configurable `BehaviourArbitrator` (`BehaviourArbitrator.swift`, `1.0...10.0 Hz` clamped, default `2.5 Hz`) and wired optional `decisionCadenceHz`, dwell/cooldown sync, atomic rollback snapshots, and interruption push/pop/decay into `EchoBehaviorController`.
+- **Verification:** `./scripts/verify.sh` passed **`121/121` tests across `18` suites** (`EchoBehaviourD2Tests` + `EchoBehaviorTests`), `0` compiler warnings, `CODESIGN_OK`.
 
 ### `D3` — Deterministic Utility Scorer, Minimal `InternalState` Seed & Telemetry Logger
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-026`)
 - **Objective:** Wire rule-based utility scoring, bounded `InternalState` seed (`energy`, `engagement`, `curiosity`), and local decision telemetry logging.
-- **Detailed Tasks:**
-  1. Implement `InternalState` (`[0.0, 1.0]` clamped floats with simple rest/activity deltas) inside `EchoBehaviour`.
-  2. Implement Stage 3 `UtilityScorer` combining context + `InternalState` + optional `BehaviourScoreProvider` protocol (returning `nil` until `PHASE-E`).
-  3. Implement buffered JSONL/SQLite-ready decision telemetry writer (`context_snapshot -> scores -> chosen_behaviour -> outcome`) in Application Support (opt-in/local only).
-- **Files / Modules Affected:** `Sources/EchoBehaviour/`, `Sources/EchoApp/` (wiring `EchoBehaviour` → `EchoPresence`), `Tests/EchoBehaviourTests/`.
-- **Dependencies:** `D2`.
-- **Expected Result:** ECHO autonomously transitions between idle, looking, wandering, sitting, and resting on the desktop driven by `EchoBehaviour`.
-- **Testing Approach:** Utility math bounds tests + telemetry serialization tests + 30-minute live desktop soak observation.
-- **Acceptance Criteria:** `EchoBehaviour` drives `EchoPresence` cleanly; zero LLM/Python needed; telemetry records valid context snapshots.
-- **Completion Report:** Utility curves, telemetry sample, soak test notes.
+- **Actual Implementation:**
+  1. Implemented `InternalStateEngine` (`Sources/EchoBehaviour/InternalState.swift`) with `[0.0, 1.0]` clamped `energy`, `engagement`, and `curiosity`, smooth exponential half-life decay, rest/wander energy deltas, and interaction/context/cue/voice stimuli.
+  2. Implemented Stage 3 `UtilityScorer` (`Sources/EchoBehaviour/UtilityScorer.swift`) combining deterministic rule utilities, `BehaviourScoreProvider` (`NullBehaviourScoreProvider` returning `nil` until `PHASE-E`), and `[-0.5, +0.5]` clamped learning deltas cleanly behind Stage 1/2 safety & feasibility gates.
+  3. Implemented opt-in `DecisionTelemetryLogger` (`Sources/EchoBehaviour/DecisionTelemetry.swift`) writing rotated `0700`/`0600` local JSONL records under `~/Library/Application Support/ECHO/telemetry/behaviour_decisions.jsonl` and wired everything into `BehaviourArbitrator` + `EchoBehaviorController`.
+- **Verification:** `./scripts/verify.sh` passed **`125/125` tests across `19` suites** (`1.579s`, `0` compiler warnings, `CODESIGN_OK`), plus live `open -g -n "dist/Echo.app"` smoke launch (`PID 12132`, `0.0%` CPU, `CLEAN_QUIT_OK`).
 
 ### `D4` — Behaviour Configurability, Live Debug Inspector & Invariant Suite
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-027`)
 - **Objective:** Expose behaviour tuning config (`Resources/Config/default_behaviour.json`) and a live SwiftUI Debug Inspector window for observability.
-- **Detailed Tasks:**
-  1. Add JSON config loader for cooldowns, dwell times, hysteresis, and utility weights.
-  2. Build a toggleable SwiftUI `BehaviourInspectorView` displaying current behaviour, candidate scores, masked reasons, `InternalState` bars, and active overrides.
-  3. Add stress/invariant tests across edge-case desktop states.
-- **Files / Modules Affected:** `Resources/Config/default_behaviour.json`, `Sources/EchoBehaviour/`, `Sources/EchoApp/UI/`, `Tests/EchoBehaviourTests/`.
-- **Dependencies:** `D3`.
-- **Expected Result:** Full visibility into *why* ECHO chose every action, with zero black-box guessing.
-- **Testing Approach:** Config validation tests (malformed JSON fallback) + UI inspector live update verification.
-- **Acceptance Criteria:** Inspector updates live without affecting desktop performance; all `PHASE-D` tests pass.
-- **Completion Report:** `PHASE-D` sign-off and readiness for backend integration.
+- **Actual Implementation:**
+  1. Added `Resources/Config/default_behaviour.json`, bundled it into `dist/Echo.app/Contents/Resources/Config/` via `scripts/bundle-app.sh`, and implemented `BehaviourConfigLoader` (`Sources/EchoBehaviour/BehaviourConfigLoader.swift`) with safe bounds clamping and resilient fallback on missing or malformed JSON.
+  2. Built the lazy full-data SwiftUI `BehaviourInspectorWindowController` / `BehaviourInspectorViewModel` / `BehaviourInspectorView` (`Sources/EchoApp/UI/`) wired to `"Behaviour Inspector…"` in `StatusBarController` and `AppDelegate`, surfacing live Stage 1–4 directives/masks/scores/hysteresis/interruption stack, `InternalState` bars, `DesktopContext`, `ActivityState`, `ResolvedPresencePolicy`, `PersonalityTraits`, `EmotionalState`, renderer pacing, memory health, config status, and interactive Quiet Mode / Telemetry / Reload / Evaluate controls (zero idle refresh overhead when closed).
+  3. Added `Tests/EchoBehaviourTests/EchoBehaviourD4Tests.swift` (config clamping/fallback + 2,000-tick adversarial safety/stack/bounds stress suite) and `EchoAppTests.externalBehaviourConfigAndLazyInspectorLifecycle`.
+- **Verification:** `./scripts/verify.sh` passed **`128/128` tests across `20` suites** (`1.673s`, `0` compiler warnings, `CODESIGN_OK`), plus live `open -g -n "dist/Echo.app"` smoke test (`PID 13364`, `0.0%` CPU, `CLEAN_QUIT_OK`).
 
 ---
 
 ## PHASE-F — AI Backend Foundation *(Executes Before `PHASE-E`)*
 
 ### `F1` — Isolated Python 3.11+ (`uv`) Project, Config, Logging & SQLite Bootstrap
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-028`)
 - **Objective:** Establish the isolated Python 3.11+ `backend/` project (`echo_core`), avoiding CLT Python `3.9.6`, with typed config, rotating logs, and SQLite WAL migrations.
-- **Detailed Tasks:**
-  1. Provision Python 3.11+ environment via `uv` (`backend/pyproject.toml` with FastAPI, Uvicorn, Pydantic v2, pytest, Ruff).
-  2. Implement `echo_core/config.py` (data dir, socket path, log level) and rotating secret-redacting logger.
-  3. Implement `echo_core/storage/sqlite.py` (`WAL` mode, foreign keys on, schema migration table, `telemetry` base table).
-- **Files / Modules Affected:** `backend/pyproject.toml`, `backend/echo_core/__init__.py`, `backend/echo_core/config.py`, `backend/echo_core/storage/`, `backend/tests/`.
-- **Dependencies:** `PHASE-D` (and user approval to install `uv`/Python 3.11+ runtime).
-- **Expected Result:** Isolated `backend/.venv` passes `pytest` and initializes `echo.db` in `WAL` mode cleanly.
-- **Testing Approach:** `pytest` for config loading, log redaction, and SQLite schema migration idempotency.
-- **Acceptance Criteria:** Uses Python 3.11+ (verified via `sys.version`), zero writes outside configured data dir, `pytest` green.
-- **Completion Report:** Python version, dependency lock summary, SQLite migration test output.
+- **Actual Implementation:**
+  1. Provisioned isolated `uv` virtualenv (`backend/.venv`, `CPython 3.12.16`, `SQLite 3.54.1`) from `backend/pyproject.toml` (`fastapi`, `uvicorn[standard]`, `pydantic>=2.9`, `pytest`, `httpx`, `ruff`) and locked via `backend/uv.lock`.
+  2. Implemented `backend/echo_core/__init__.py` (`check_python_runtime()`), `backend/echo_core/config.py` (`EchoCoreConfig` enforcing strict `data_dir` path containment & `0700` dir creation), and `backend/echo_core/logging_utils.py` (`SecretRedactingFilter`, `SecretRedactingFormatter`, `SecureRotatingFileHandler` writing `0600` redacted logs).
+  3. Implemented `backend/echo_core/storage/sqlite.py` (`SQLiteDatabase` enforcing `PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = ON`, `0600` DB file permissions, atomic `schema_migrations` v1 creating `telemetry` base table & index, and parameterized telemetry CRUD).
+- **Verification:** `backend/.venv/bin/ruff check` passed (`All checks passed!`), `backend/.venv/bin/pytest` passed **`8/8` tests in `0.04s`**, and `./scripts/verify.sh` passed **`128/128` Swift tests across `20` suites** (`0` warnings, `CODESIGN_OK`).
 
 ### `F2` — FastAPI/Uvicorn over Unix Domain Socket (`echo.sock`), Health & Parent Watchdog
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (2026-12-03, `ADR-029`)
 - **Objective:** Build the `echo_core` ASGI server bound to a `0600` Unix Domain Socket with `/v1/health`, `/v1/system/shutdown`, `WS /v1/events`, and `--ppid` watchdog.
-- **Detailed Tasks:**
-  1. Implement FastAPI app factory, typed Pydantic v2 error envelope, and Uvicorn `--uds` entrypoint enforcing `0700` dir / `0600` socket permissions.
-  2. Implement `GET /v1/health` (version, uptime, loaded subsystems), `POST /v1/system/shutdown`, and `WS /v1/events` heartbeat hub.
-  3. Implement async `--ppid` watchdog so `echo_core` exits cleanly if the parent `Echo.app` process disappears.
-- **Files / Modules Affected:** `backend/echo_core/server/`, `backend/tests/`.
-- **Dependencies:** `F1`.
-- **Expected Result:** `echo_core` serves HTTP + WebSocket over `echo.sock` and self-terminates when parent PID exits.
-- **Testing Approach:** `pytest` via `httpx` ASGI/UDS client + subprocess `--ppid` orphan-prevention test + socket permission assertion (`0600`).
-- **Acceptance Criteria:** Socket permissions strictly `0600`; graceful shutdown <1s; watchdog exits within 2s of mock parent termination.
-- **Completion Report:** UDS test results + socket permission check.
+- **Actual Implementation:**
+  1. Implemented `backend/echo_core/server/{schemas.py,events.py,watchdog.py,app.py,runtime.py,__main__.py}` with canonical `ErrorEnvelope` exception handlers, `X-Request-ID` middleware, and pre-`listen()` `0o600` `prepare_uds_socket` enforcing macOS 103-byte `sun_path` limit & clean unlink on exit.
+  2. Implemented `GET /v1/health` (version, Python version, uptime, `config`/`sqlite`/`events_hub`/`watchdog` subsystem statuses), `POST /v1/system/shutdown` (broadcasting shutdown & stopping `<1s`), and `WS /v1/events` (`system.connected`, `ping`/`pong`, periodic `heartbeat`).
+  3. Implemented async `watch_parent_process` (`os.kill(ppid, 0)` + reparent detection) exiting cleanly within `<2s` of parent process exit.
+- **Verification:** `backend/.venv/bin/ruff check` passed (`All checks passed!`), `backend/.venv/bin/pytest` passed **`11/11` tests in `2.99s`** (including real `echo.sock` `0600` UDS subprocess, `<1s` shutdown, and `<2s` `--ppid` exit tests), and `./scripts/verify.sh` passed **`128/128` Swift tests across `20` suites** (`0` warnings, `CODESIGN_OK`).
 
 ### `F3` — Swift `EchoBridge` Client & Sidecar Process Supervisor
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`)
 - **Objective:** Implement `Sources/EchoBridge/` to spawn, supervise, health-check, and communicate with `echo_core` over UDS.
 - **Detailed Tasks:**
-  1. Add `EchoBridge` target to `Package.swift` with `SidecarSupervisor` (`Foundation.Process` launching `backend/.venv/bin/python -m echo_core.server` with quoted paths).
-  2. Implement `UDSClient` (`Network.framework` / UDS HTTP+SSE+WS adapter) with typed `Codable` DTOs and timeouts.
-  3. Hook startup/shutdown lifecycle into `EchoApp` (`verify.sh` updated to run both `swift test` and `pytest`).
-- **Files / Modules Affected:** `Package.swift`, `Sources/EchoBridge/`, `Sources/EchoApp/`, `scripts/verify.sh`, `Tests/EchoBridgeTests/`.
+  1. Added `EchoBridge` target (`Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift,SidecarSupervisor.swift}`) and `EchoBridgeTests` test target to `Package.swift`.
+  2. Implemented POSIX `AF_UNIX` `UDSClient` (HTTP/1.1 + RFC 6455 `WS /v1/events`, `UDSEventStreamTask` ping/pong/cancel, `Codable` `snake_case` DTOs, timeouts, macOS 103-byte `sun_path` validation) and `@MainActor SidecarSupervisor` (`SidecarConfiguration.discoverDefault()`, async `startInBackground()`/`start()` `/v1/health` polling, WS event stream, async `stop()`, synchronous `stopBlocking()` with stale `echo.sock` cleanup).
+  3. Wired `sidecarSupervisor` startup/shutdown into `AppDelegate` (`startsSidecarOnLaunch` default `true`), updated `./scripts/verify.sh` to run Python `ruff` & `pytest`, added `Tests/EchoBridgeTests/EchoBridgeTests.swift` (`4` tests) + `appDelegateLaunchesAndStopsSidecarCleanly` in `EchoAppTests.swift`.
+- **Files / Modules Affected:** `Package.swift`, `Sources/EchoBridge/`, `Sources/EchoApp/AppDelegate.swift`, `scripts/verify.sh`, `Tests/EchoBridgeTests/`, `Tests/EchoAppTests/EchoAppTests.swift`.
 - **Dependencies:** `F2`.
 - **Expected Result:** Launching `Echo.app` starts `echo_core`, establishes `/v1/health` + `WS /v1/events`, and terminates `echo_core` cleanly on Quit.
-- **Testing Approach:** `EchoBridgeTests` (DTO round-trip, timeout handling, mock UDS socket) + live `Echo.app` launch/quit check verifying zero orphan Python processes (`ps`).
-- **Acceptance Criteria:** Round-trip UDS health ping <5 ms; zero orphan `echo_core` processes after quit or `kill -9` of `Echo.app`.
-- **Completion Report:** IPC latency benchmark + process-cleanup verification.
+- **Verification:** `./scripts/verify.sh` passed (`133/133` Swift tests across `21` suites in `1.968s`, `0` compiler warnings, `ruff check` `All checks passed!`, `11/11` `pytest` in `1.46s`, `CODESIGN_OK`), average `/v1/health` round-trip measured `< 5 ms`, and live `dist/Echo.app` launch/quit verified clean socket removal and `ZERO_ECHO_CORE_SERVER` processes.
+- **Completion Report:** IPC latency `< 5 ms` & zero-orphan verification completed (`ADR-030`).
 
 ### `F4` — Degraded Mode Fallback, Backoff Restart & Integration Tests
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`, closes `PHASE-F`)
 - **Objective:** Ensure `Echo.app` stays smooth and responsive if `echo_core` crashes, restarts, or is disabled by user preference.
 - **Detailed Tasks:**
-  1. Implement exponential backoff restart (capped retries) + circuit breaker in `SidecarSupervisor`.
-  2. Expose `BackendConnectionState` (`offline`, `starting`, `healthy`, `degraded`) in menu bar / inspector.
-  3. Verify `EchoBehaviour` continues local autonomous operation smoothly during simulated sidecar kills.
-- **Files / Modules Affected:** `Sources/EchoBridge/`, `Sources/EchoBehaviour/`, `Sources/EchoApp/`, `Tests/EchoBridgeTests/`.
+  1. Implemented capped exponential backoff restart (`autoRestartEnabled`, `maxRestartAttempts`, `initialRestartDelay`, `backoffMultiplier`, `maxRestartDelay`), circuit breaker (`isCircuitBreakerOpen`), `circuitBreakerResetWindow` stability reset, atomic exit deduplication, and `resetCircuitBreakerAndRestart()` in `SidecarSupervisor`.
+  2. Exposed `BackendConnectionState` (`offline`, `starting`, `healthy`, `degraded`) and manual reconnect actions across `StatusBarController` (`AI Backend: ...` / `Reconnect AI Backend`), `BehaviourInspectorView` / `BehaviourInspectorViewModel`, and `AppDelegate`.
+  3. Added crash-recovery & circuit-breaker tests (`EchoBridgeTests.swift`) plus end-to-end `SIGKILL` behaviour/UI resilience testing (`EchoAppTests.swift`).
+- **Files / Modules Affected:** `Sources/EchoBridge/SidecarSupervisor.swift`, `Sources/EchoApp/{AppDelegate.swift,UI/StatusBarController.swift,UI/BehaviourInspectorViewModel.swift,UI/BehaviourInspectorView.swift}`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `Tests/EchoAppTests/EchoAppTests.swift`.
 - **Dependencies:** `F3`.
 - **Expected Result:** Killing `echo_core` mid-run never freezes `EchoPresence` and recovers automatically.
-- **Testing Approach:** Automated crash-recovery integration test + manual `kill -9` of `echo_core` while `Echo.app` is active.
-- **Acceptance Criteria:** Zero UI frame drops during backend failure; automatic recovery within backoff window.
-- **Completion Report:** `PHASE-F` sign-off.
+- **Verification:** `./scripts/verify.sh` passed (`136/136` Swift tests across `21` suites in `2.242s`, `0` compiler warnings, `ruff check` `All checks passed!`, `11/11` `pytest` in `1.43s`, `CODESIGN_OK`) plus live `dist/Echo.app` `kill -9` test confirming `EchoApp` stayed responsive and `echo_core.server` auto-recovered cleanly (`PID 21649 -> PID 21661`).
+- **Completion Report:** `PHASE-F` sign-off complete (`ADR-031`).
 
 ---
 
 ## PHASE-E — Custom Neural Behaviour Model *(Executes After `PHASE-F`)*
 
 ### `E1` — Versioned Feature Schema, Behaviour Labels & Bootstrap Dataset Generator
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`)
 - **Objective:** Define the canonical Swift↔Python feature contract (`feature_schema.json` + SHA-256 hash) and create a validated bootstrap + golden-scenario dataset.
 - **Detailed Tasks:**
-  1. Freeze `v1` behaviour classes and ~28–36 continuous/categorical features in `feature_schema.json` with deterministic SHA-256 schema hash.
-  2. Build synthetic scenario generator + curated golden edge-case suite (e.g., active typing, late-night idle, sudden click, low energy) in `backend/echo_core/behaviour_nn/dataset.py`.
-  3. Build dataset validator checking class balance, missing/NaN values, feature ranges, and split integrity (no leakage of golden cases into train).
-- **Files / Modules Affected:** `backend/echo_core/behaviour_nn/`, `Resources/Config/feature_schema.json`, `backend/tests/`.
+  1. Froze `v1` `10` behaviour classes (`BehaviourID.allCases`) and `32` continuous/binary/one-hot bounded `[0, 1]` features in `Resources/Config/feature_schema.json` with cross-runtime SHA-256 (`a5e7f0fee17fa787e9e158d08cafe7fd153a39ccc09ae02caa263c1a0ddfeebf`) verified identically in `Sources/EchoBehaviour/FeatureSchema.swift` and `backend/echo_core/behaviour_nn/schema.py`.
+  2. Built deterministic synthetic scenario generator (`640` train + `160` val) and curated golden edge-case suite (`16` scenarios across all `10` behaviours & safety gates) in `backend/echo_core/behaviour_nn/dataset.py`.
+  3. Built strict `validate_dataset(...)` verifying `NaN`/bounds, one-hot sums, class balance, schema hash integrity, and zero quantized-signature or ID leakage across `train`/`val`/`golden`.
+- **Files / Modules Affected:** `Resources/Config/feature_schema.json`, `Sources/EchoBehaviour/FeatureSchema.swift`, `backend/echo_core/behaviour_nn/{__init__.py,schema.py,dataset.py}`, `Tests/EchoBehaviourTests/EchoBehaviourE1Tests.swift`, `backend/tests/test_behaviour_schema_and_dataset.py`.
 - **Dependencies:** `PHASE-D`, `PHASE-F`.
 - **Expected Result:** Reproducible, validated train/val/golden datasets with identical feature encoding specs in Swift and Python.
-- **Testing Approach:** `pytest` validating schema bounds, deterministic seed generation, and zero train/eval leakage.
-- **Acceptance Criteria:** Validator passes 100% on generated splits; schema hash matches between `EchoBehaviour` and `echo_core`.
-- **Completion Report:** Feature list, class distribution, dataset stats.
+- **Verification:** `./scripts/verify.sh` passed (`138/138` Swift tests across `22` suites in `2.327s`, `0` compiler warnings, `ruff check` `All checks passed!`, `14/14` `pytest` in `1.59s`, `CODESIGN_OK`), validator passed `100%` (`816` samples, `0` errors, `0` leakage), and `dist/Echo.app/Contents/Resources/Config/feature_schema.json` verified bundled.
+- **Completion Report:** Feature list (`32` dims), class distribution (`64/16/1–3`), dataset stats (`ADR-032`).
 
 ### `E2` — PyTorch Tabular MLP, Training Pipeline, Validation & Calibration Evaluation
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`)
 - **Objective:** Implement and train ECHO's custom PyTorch neural behaviour model and verify its accuracy, calibration, and safety profile.
 - **Detailed Tasks:**
-  1. Implement `BehaviourMLP` in PyTorch (`Linear -> LayerNorm -> SiLU -> Dropout -> ... -> logits`) + input standardization scaler.
-  2. Implement reproducible offline trainer (`train.py`) with early stopping, temperature calibration, and seed determinism.
-  3. Implement evaluator (`eval.py`) computing top-1/top-3 accuracy, confusion matrix, ECE calibration, and raw pre-mask safety violation rate on golden edge cases.
-- **Files / Modules Affected:** `backend/echo_core/behaviour_nn/`, `backend/tests/`.
+  1. Implemented `FeatureStandardScaler` (fitted strictly on `train` with `std < 1e-6` guard) and `BehaviourMLP` (`32 -> 96 -> 64 -> 10`, `Linear -> LayerNorm -> SiLU -> Dropout`, `10,346 < 15,000` params) in `backend/echo_core/behaviour_nn/model.py`.
+  2. Implemented reproducible offline trainer (`AdamW` + `CosineAnnealingLR` + early stopping + LBFGS temperature calibration + checkpoint save/reload) in `backend/echo_core/behaviour_nn/train.py`.
+  3. Implemented quantitative evaluator (`top1_accuracy`, `top3_accuracy`, `10x10` confusion matrix, 10-bin `ECE`, `NLL`, and raw pre-mask golden safety violation rate) in `backend/echo_core/behaviour_nn/eval.py`, with `torch==2.15.0` added to `backend/pyproject.toml` via `uv add`.
+- **Files / Modules Affected:** `backend/pyproject.toml`, `backend/uv.lock`, `backend/echo_core/behaviour_nn/{__init__.py,dataset.py,model.py,train.py,eval.py}`, `backend/tests/test_behaviour_mlp_train_eval.py`.
 - **Dependencies:** `E1`.
 - **Expected Result:** Trained baseline PyTorch checkpoint with documented quantitative evaluation metrics.
-- **Testing Approach:** `pytest` for forward-pass shapes, overfitting sanity check on micro-batch, deterministic checkpoint reload, and eval threshold assertions.
-- **Acceptance Criteria:** Beats uniform/random & naive constant baselines cleanly; golden edge-case accuracy and safety metrics meet target thresholds recorded in `TESTING.md`.
-- **Completion Report:** Training curve summary, confusion matrix, golden test results.
+- **Verification:** `ruff check` clean, `17/17` `pytest` passing (`test_behaviour_mlp_train_eval.py` `3/3`: shape/budget/scaler, micro-batch overfit, reproducible `seed=42` training beating uniform/majority `10%` baseline with `val` `100.0%` top-1, `ECE = 0.001577`; `golden` `93.75%` top-1, `100.0%` top-3, `1/7` raw pre-mask safety violation), `138/138` Swift tests (`0` warnings), and `CODESIGN_OK`.
+- **Completion Report:** Training curve summary (Epoch `1 -> 27`, best epoch `15`, `best_val_loss = 0.019584`, `T = 0.25`), diagonal `16/16` val confusion matrix, golden test results (`ADR-033`).
 
 ### `E3` — Model Serialization, Versioning & UDS `/v1/behaviour/score` Endpoint
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`)
 - **Objective:** Package versioned model artifacts (`model.pt`, `scaler.json`, `feature_schema.json`, `metrics.json`, `manifest.json`) and expose low-latency UDS inference.
 - **Detailed Tasks:**
-  1. Create model bundle exporter writing immutable `models/behaviour/v0.1.0/` artifacts with schema hash.
-  2. Implement `BehaviourNNService` validating schema hash on startup and running `torch.inference_mode()` CPU inference.
-  3. Expose `POST /v1/behaviour/score` returning ranked probabilities, confidence, and `model_version`.
-- **Files / Modules Affected:** `backend/echo_core/behaviour_nn/`, `backend/echo_core/server/`, `backend/tests/`.
+  1. Built immutable versioned exporter (`export_model_bundle` / `load_verified_bundle`) in `backend/echo_core/behaviour_nn/bundle.py` and exported verified baseline `backend/models/behaviour/v0.1.0/`.
+  2. Implemented CPU-warmed `BehaviourNNService` (`torch.inference_mode()`) in `backend/echo_core/behaviour_nn/service.py` verifying SHA-256 manifest integrity on startup and rejecting mismatched schema hashes / non-finite / out-of-range inputs cleanly.
+  3. Exposed `POST /v1/behaviour/score` and `/v1/health` `behaviour_nn` subsystem telemetry in `backend/echo_core/server/{schemas.py,app.py}` emitting typed `ErrorEnvelope` `422` (`schema_hash_mismatch`, `invalid_features`) or `503` responses.
+- **Files / Modules Affected:** `backend/echo_core/behaviour_nn/{__init__.py,bundle.py,service.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `backend/models/behaviour/v0.1.0/*`, `backend/tests/test_behaviour_service_and_endpoint.py`.
 - **Dependencies:** `E2`.
 - **Expected Result:** `POST /v1/behaviour/score` responds in <5 ms over UDS and rejects schema-mismatched payloads cleanly.
-- **Testing Approach:** `pytest` endpoint tests (valid payload, NaN rejection, schema-hash mismatch 422, latency benchmark).
-- **Acceptance Criteria:** Batch=1 inference + UDS round-trip <5 ms; mismatching schema fails loudly with clear error.
-- **Completion Report:** Inference latency stats & manifest schema.
+- **Verification:** `ruff check` clean, `pytest` **`20/20`** (`test_behaviour_service_and_endpoint.py` `3/3`: immutability/tamper checks, `422` `NaN`/length/schema-hash errors, and `50`-call live UDS `echo.sock` benchmark achieving **`0.449 ms` mean / `0.569 ms` p95 / `0.639 ms` max** round-trip and `0.0334 ms` model inference), Swift `138/138`, and `CODESIGN_OK`.
+- **Completion Report:** UDS round-trip latency stats (`0.449 ms` mean / `0.569 ms` p95) & manifest schema (`ADR-034`).
 
 ### `E4` — Swift `BehaviourEngine` Advisory Integration & Guardrail Verification
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-03`, closes `PHASE-E`)
 - **Objective:** Connect `EchoBehaviour` to `POST /v1/behaviour/score` as an advisory signal validated by Stage 1–4 guardrails.
 - **Detailed Tasks:**
-  1. Implement Swift `FeatureEncoder` matching `feature_schema.json` and asserting schema hash against `echo_core` handshake.
-  2. Implement `RemoteNNScoreProvider` in `EchoBridge` with tight timeout (e.g., 25 ms) so slow inference never stalls ticks.
-  3. Wire scores into `UtilityScorer`, surface NN recommendations + final chosen decision in `BehaviourInspectorView`, and verify Stage 1–2 masks block unsafe NN suggestions.
-- **Files / Modules Affected:** `Sources/EchoBehaviour/`, `Sources/EchoBridge/`, `Sources/EchoApp/UI/`, `Tests/EchoBehaviourTests/`.
+  1. Implemented pure-Swift `BehaviourFeatureEncoder` (`Sources/EchoBehaviour/FeatureEncoder.swift`) encoding `32` bounded features matching `feature_schema.json` and asserting schema hashes (`ADR-032`).
+  2. Implemented `RemoteNNScoreProvider` (`Sources/EchoBridge/RemoteNNScoreProvider.swift`) + UDS `/v1/behaviour/score` client methods (`BridgeDTOs.swift`, `UDSClient.swift`) with tight `25 ms` (`0.025s`) timeout, `/v1/health` schema-hash handshake, and seamless `nil` fallback offline or on slow/mismatched responses.
+  3. Wired `RemoteNNScoreProvider(supervisor:)` into `AppDelegate` -> `EchoBehaviorController` -> `UtilityScorer` and surfaced live NN telemetry (`NN Advisory Status`, `Model / Schema`, `NN Top vs Chosen`, `CPU Forward ms`) in `BehaviourInspectorView` while verifying `100%` Stage 1–2 adversarial override enforcement.
+- **Files / Modules Affected:** `Package.swift`, `Sources/EchoBehaviour/FeatureEncoder.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift,SidecarSupervisor.swift,RemoteNNScoreProvider.swift}`, `Sources/EchoApp/{AppDelegate.swift,UI/BehaviourInspectorViewModel.swift,UI/BehaviourInspectorView.swift}`, `Tests/EchoBehaviourTests/EchoBehaviourE4Tests.swift`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `Tests/EchoAppTests/EchoAppTests.swift`.
 - **Dependencies:** `E3`.
 - **Expected Result:** Trained PyTorch model actively informs ECHO's desktop behaviour while Swift guardrails enforce every boundary.
-- **Testing Approach:** Adversarial Swift tests injecting `1.0` NN score for forbidden behaviours (e.g., `wander` while typing) and confirming Stage 1/2 blocks it + offline sidecar fallback check.
-- **Acceptance Criteria:** Adversarial override tests pass 100%; inspector shows live NN vs final rule-blended scores; fallback works seamlessly.
-- **Completion Report:** `PHASE-E` sign-off.
+- **Verification:** `./scripts/verify.sh` passed (**`143/143` Swift tests across `23` suites in `2.917s`**, `0` compiler warnings, `ruff check` `All checks passed!`, **`20/20` `pytest`**, `CODESIGN_OK`), covering adversarial `1.0` `.wander` & `NaN`/`Inf` guardrail blocking (`100%`), `25 ms` stalled-socket abort, schema-mismatch rejection, offline rule fallback, and live `dist/Echo.app` `v0.1.0` health/clean-quit verification.
+- **Completion Report:** `PHASE-E` sign-off complete (`ADR-035`).
 
 ---
 
 ## PHASE-G — Cognitive Engine & LLM
 
 ### `G1` — Provider-Agnostic `LLMProvider` Interface, Keychain Secrets & Model Routing
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED (2026-12-03, ADR-036, 148/148 Swift + 24/24 pytest, Ruff clean, CODESIGN_OK)`
 - **Objective:** Build the swappable LLM abstraction, secure macOS Keychain API-key handling, and fast/reasoning model tier configuration.
 - **Detailed Tasks:**
   1. Implement `KeychainStore` in `EchoPlatform/Security` (save/read/delete LLM API keys securely without touching disk/logs).
@@ -478,21 +442,21 @@ Every milestone follows the mandatory 10-step workflow:
 - **Completion Report:** Provider interface & Keychain verification.
 
 ### `G2` — Conversation Context, Prompt Assembly & SSE Token Streaming
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED (2026-12-04, ADR-037, 153/153 Swift + 30/30 pytest, Ruff clean, CODESIGN_OK)`
 - **Objective:** Implement structured conversation context assembly and real-time SSE streaming over UDS.
 - **Detailed Tasks:**
-  1. Build `PromptAssembler` combining system directives, bounded turn history, and token-budget trimming.
-  2. Expose `POST /v1/cognitive/chat` returning Server-Sent Events (`token`, `metadata`, `done`, `error`).
-  3. Ensure autonomous desktop behaviours never invoke `/v1/cognitive/*`.
-- **Files / Modules Affected:** `backend/echo_core/cognitive/`, `backend/echo_core/server/`, `backend/tests/`.
+  1. Built `PromptAssembler`, `PromptBudget`, `PromptContextBlock`, `AssembledPrompt`, and deterministic `estimate_message_tokens` / `estimate_tokens` in `backend/echo_core/cognitive/prompt.py` (preserving combined system directive + latest user turn, trimming oldest prior turns FIFO first, then dropping lowest-priority context blocks, raising `LLMProviderError("prompt_budget_exceeded", ...)` if mandatory messages exceed budget).
+  2. Exposed `POST /v1/cognitive/chat` (`CognitiveChatRequest`) returning `StreamingResponse(..., media_type="text/event-stream")` (`metadata`, incremental `token`, `done`, and `redact_secrets`-scrubbed `error` events) alongside Swift `EchoBridge` DTOs (`BridgeCognitiveChatRequest`, `BridgeCognitiveSSEEvent`) and `UDSClient.streamCognitiveChat(_:timeout:) -> AsyncThrowingStream<BridgeCognitiveSSEEvent, Error>`.
+  3. Verified autonomous desktop behaviours (`EchoBehaviour` & `EchoPresence`) contain zero `/v1/cognitive` references and live logs contain zero raw user prompts or API keys.
+- **Files / Modules Affected:** `backend/echo_core/cognitive/{prompt.py,__init__.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `backend/tests/test_cognitive_prompt_and_chat_sse.py`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`.
 - **Dependencies:** `G1`.
 - **Expected Result:** Multi-turn conversation streams tokens cleanly across UDS.
-- **Testing Approach:** `pytest` with mock streaming provider verifying chunk order, token-budget trimming, and SSE framing.
-- **Acceptance Criteria:** Streamed chunks arrive incrementally without buffering entire replies; context stays within configured token cap.
-- **Completion Report:** Streaming & budget test results.
+- **Testing Approach:** `pytest` (`6` tests in `test_cognitive_prompt_and_chat_sse.py`) + Swift Testing (`5` new tests in `EchoBridgeTests` including live `SidecarSupervisor` E2E trimmed SSE test) + live `dist/Echo.app` `POST /v1/cognitive/chat` SSE smoke test.
+- **Acceptance Criteria:** Streamed chunks arrive incrementally without buffering entire replies; context stays within configured token cap; zero prompts/secrets written to logs.
+- **Completion Report:** Verified `./scripts/verify.sh` (**`153/153` Swift tests across `24` suites in `8.958s`**, `0` Swift warnings, Ruff `All checks passed!`, **`30/30` `pytest` in `4.42s`**, `CODESIGN_OK`) + live `dist/Echo.app` SSE smoke check & `LOG_CLEAN_NO_SECRETS_OR_PROMPTS` (`ADR-037`).
 
 ### `G3` — Error Handling, Timeouts, Rate Limits & Cancellation
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED (2026-12-06, ADR-038, 155/155 Swift + 33/33 pytest, Ruff clean, CODESIGN_OK)`
 - **Objective:** Harden Cognitive calls against network drops, rate limits (`429`), malformed responses, and mid-stream user cancellation.
 - **Detailed Tasks:**
   1. Implement bounded exponential backoff for transient `429`/`5xx` before first token, plus clean user-facing error states.
@@ -524,257 +488,257 @@ Every milestone follows the mandatory 10-step workflow:
 ## PHASE-H — Memory Engine
 
 ### `H1` — SQLite Memory Schema (5 Types) & Lifecycle Repository
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-06`, `ADR-040`)
 - **Objective:** Establish normalized SQLite schemas and repository primitives for Short-Term, Episodic, Semantic, Preference, and Procedural memory.
 - **Detailed Tasks:**
   1. Design & migrate tables (`session_turns`, `episodic_memories`, `semantic_memories`, `preference_memories`, `procedural_memories`) with `source`, `confidence`, `importance`, `created_at`, `last_accessed_at`, `expires_at`, `superseded_by`, `user_pinned`.
   2. Add FTS5 virtual tables for lexical recall across episodic/semantic entries.
   3. Implement expiration sweep and repository CRUD unit tests.
-- **Files / Modules Affected:** `backend/echo_core/storage/`, `backend/echo_core/memory/`, `backend/tests/`.
+- **Files / Modules Affected:** `backend/echo_core/storage/sqlite.py`, `backend/echo_core/memory/`, `backend/tests/`.
 - **Dependencies:** `PHASE-F`.
 - **Expected Result:** Versioned SQLite memory schema with ACID CRUD and lifecycle fields.
 - **Testing Approach:** `pytest` testing migrations, constraints, expiration queries, and cascade/delete semantics.
-- **Acceptance Criteria:** All 5 schemas migrated cleanly; expired records excluded from active retrieval.
-- **Completion Report:** Schema summary & migration tests.
+- **Acceptance Criteria:** All 5 schemas migrated cleanly (`[1, 2]`, FTS5 `ai`/`ad`/`au` triggers); expired/superseded records excluded from active retrieval; `160/160` Swift + `36/36` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/H1_SQLite_Memory_Schema_5_Types.md`](../Documentation/MILESTONE_REPORTS/H1_SQLite_Memory_Schema_5_Types.md).
 
 ### `H2` — Short-Term & Preference Memory + Explicit CRUD APIs
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-06`, `ADR-041`)
 - **Objective:** Implement Short-Term working memory, Preference memory, and UDS CRUD endpoints for explicit remember/forget control.
 - **Detailed Tasks:**
   1. Implement `ShortTermMemory` (in-RAM sliding window + `session_turns` persistence + session-close compaction hook).
   2. Implement `PreferenceMemory` (scoped key-value rules with priority & user-pinned flags).
-  3. Expose `/v1/memory/*` endpoints (`list`, `create`, `update`, `delete`, `clear_short_term`).
+  3. Expose `/v1/memory/*` endpoints (`list`, `create`, `update`, `delete`, `clear_short_term`) and wire into `/v1/cognitive/chat`.
 - **Files / Modules Affected:** `backend/echo_core/memory/`, `backend/echo_core/server/`, `backend/tests/`.
 - **Dependencies:** `H1`, `PHASE-G`.
 - **Expected Result:** Conversations persist across restarts and user preferences deterministically inject into `PromptAssembler`.
-- **Testing Approach:** Restart persistence test, preference override test, explicit deletion verification.
+- **Testing Approach:** Restart persistence test, preference override test, explicit deletion verification (`160/160` Swift + `39/39` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** Deleted preferences immediately vanish from prompt assembly; session history survives restart.
-- **Completion Report:** CRUD & prompt injection verification.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/H2_Short_Term_And_Preference_Memory.md`](../Documentation/MILESTONE_REPORTS/H2_Short_Term_And_Preference_Memory.md).
 
 ### `H3` — Episodic & Semantic Extraction, Deduplication & Conflict Resolution
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-06`, `ADR-042`)
 - **Objective:** Extract meaningful episodic summaries and semantic facts selectively, deduplicating repeats and superseding contradicted facts.
 - **Detailed Tasks:**
   1. Implement selective `MemoryExtractor` (using fast LLM tier + salience threshold so trivial greetings are **not** stored).
   2. Implement deduplication (lexical + similarity check updating `last_accessed_at`/`confidence` instead of inserting clones).
   3. Implement conflict resolution marking older contradicted facts `superseded_by = new_id` while preserving auditability.
-- **Files / Modules Affected:** `backend/echo_core/memory/`, `backend/echo_core/cognitive/`, `backend/tests/`.
+- **Files / Modules Affected:** `backend/echo_core/memory/extractor.py`, `backend/echo_core/server/{schemas,app}.py`, `backend/tests/test_memory_extraction_and_conflicts.py`.
 - **Dependencies:** `H2`.
 - **Expected Result:** ECHO remembers meaningful facts/events across days without accumulating duplicate clutter or stale contradictions.
-- **Testing Approach:** Curated multi-turn dialogue tests (duplicate fact, contradicted fact, trivial chatter ignored).
+- **Testing Approach:** Curated multi-turn dialogue tests (duplicate fact, contradicted fact, trivial chatter ignored; `160/160` Swift + `43/43` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** Trivial chatter creates 0 semantic records; contradictions supersede old rows cleanly.
-- **Completion Report:** Extraction & dedup/supersede test metrics.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/H3_Episodic_Semantic_Extraction_Conflict.md`](../Documentation/MILESTONE_REPORTS/H3_Episodic_Semantic_Extraction_Conflict.md).
 
 ### `H4` — Procedural Memory, Memory Inspector UI & Cognitive Recall Integration
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-07`, `ADR-043`, closes `PHASE-H`)
 - **Objective:** Complete the Memory Engine with Procedural schemas, cognitive recall ranking, and a user-facing Memory Inspector UI.
 - **Detailed Tasks:**
   1. Implement `ProceduralMemory` CRUD (`trigger_pattern`, `steps_json`, `success_count`, `failure_count`, `last_verified_at`).
   2. Integrate unified memory retrieval (recency + importance + relevance) into `PromptAssembler`.
   3. Build SwiftUI `MemoryInspectorView` in `EchoApp` allowing the user to search, inspect provenance/confidence, edit, pin, or delete any memory.
-- **Files / Modules Affected:** `backend/echo_core/memory/`, `backend/echo_core/cognitive/`, `Sources/EchoApp/UI/`, `Sources/EchoBridge/`.
+- **Files / Modules Affected:** `backend/echo_core/memory/{procedural.py,recall.py,__init__.py}`, `backend/echo_core/server/{schemas,app}.py`, `Sources/EchoBridge/{BridgeDTOs,UDSClient}.swift`, `Sources/EchoApp/UI/{MemoryInspector*,ChatPopoverViewModel,StatusBarController}.swift`, `Sources/EchoApp/AppDelegate.swift`.
 - **Dependencies:** `H3`.
 - **Expected Result:** Transparent, user-governed memory system visible and editable inside `Echo.app`.
-- **Testing Approach:** Recall ranking unit tests + manual end-to-end *"remember X → restart → recall X → delete X in Inspector → verify forgotten"* test.
+- **Testing Approach:** `test_procedural_and_cognitive_recall.py` (`+4`), `EchoBridgeTests` (`+1` live `SidecarSupervisor` E2E), `EchoAppTests` (`+2`), `./scripts/verify.sh` (`164/164` Swift + `47/47` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** User has full inspect/edit/delete control; recalled memories visibly ground replies.
-- **Completion Report:** `PHASE-H` sign-off.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/H4_Procedural_Memory_Inspector_Recall.md`](../Documentation/MILESTONE_REPORTS/H4_Procedural_Memory_Inspector_Recall.md).
 
 ---
 
 ## PHASE-I — RAG Engine
 
 ### `I1` — Source Ingestion, Parsing, Normalization & Structure-Aware Chunking
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-08`, `ADR-044`)
 - **Objective:** Build deterministic ingestion for user-selected notes/files/folders (Markdown, plain text, PDF) with change detection and metadata.
 - **Detailed Tasks:**
   1. Implement `SourceRegistry` tracking path, `sha256`, `mtime`, and collection tags (incremental skip when unchanged).
   2. Implement parsers (UTF-8 Markdown/text, PDF text extraction) + text normalizer.
   3. Implement structure-aware chunker preserving headings/sections/page numbers and token bounds with overlap.
-- **Files / Modules Affected:** `backend/echo_core/rag/`, `backend/tests/`.
+- **Files / Modules Affected:** `backend/echo_core/rag/{__init__.py,types.py,normalizer.py,parsers.py,chunker.py,registry.py}`, `backend/echo_core/storage/sqlite.py` (`v3`), `backend/tests/test_rag_ingestion_and_chunking.py`.
 - **Dependencies:** `PHASE-H` (SQLite patterns).
 - **Expected Result:** Files parse cleanly into attributed chunks with stable IDs and zero duplicate re-ingestion on unchanged files.
-- **Testing Approach:** `pytest` across `.md`, `.txt`, `.pdf` fixtures, unchanged-file skip, and modified-file re-chunk assertions.
+- **Testing Approach:** `pytest` across `.md`, `.txt`, `.pdf` fixtures, unchanged-file skip, and modified-file re-chunk assertions (`164/164` Swift + `51/51` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** Section/page metadata preserved on every chunk; unchanged files take 0 parsing work on re-scan.
-- **Completion Report:** Parser & chunker test results.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/I1_Source_Ingestion_Parsing_Chunking.md`](../Documentation/MILESTONE_REPORTS/I1_Source_Ingestion_Parsing_Chunking.md).
 
 ### `I2` — Local Apple Silicon Embeddings & Dual Indexing (`FTS5` + `VectorIndex` Benchmark)
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-08`, `ADR-045`)
 - **Objective:** Benchmark `sqlite-vec` vs `LanceDB` + local M5 embedding model and implement dual keyword/vector indexing.
 - **Detailed Tasks:**
-  1. Benchmark `sqlite-vec` vs `LanceDB` and select compact local embedding model (recording decision in `TECH_STACK.md` / ADR).
-  2. Implement `LocalEmbedder` (batched local Apple Silicon inference with model caching).
-  3. Index chunks into both SQLite `FTS5` and `VectorIndex` with atomic deletion when source files are removed.
-- **Files / Modules Affected:** `backend/echo_core/rag/`, `docs/ARCHITECTURAL_DECISIONS.md`, `backend/tests/`.
+  1. Benchmark `sqlite-vec` vs `LanceDB` vs SQLite `rag_chunk_vectors` BLOB + cached PyTorch CPU cosine and select compact local embedding model (recorded in `docs/TECH_STACK.md` & `ADR-045`).
+  2. Implement `LocalEmbedder` + `LocalSubwordProjectionBackend` (`echo-local-subword-v1`, deterministic `blake2b`, `torch.inference_mode()`, NumPy-free `array('f')`, bounded LRU cache).
+  3. Index chunks atomically into SQLite `v4` `rag_chunks_fts` (`VALUES ('rebuild')`) and `rag_chunk_vectors` (`ON DELETE CASCADE`) inside `SourceRegistry` / `RagIngestionPipeline`.
+- **Files / Modules Affected:** `backend/echo_core/storage/sqlite.py` (`v4`), `backend/echo_core/rag/{__init__.py,embedder.py,dual_index.py,registry.py}`, `backend/tests/{test_sqlite_bootstrap.py,test_rag_embeddings_and_dual_index.py}`, `docs/{TECH_STACK,ARCHITECTURAL_DECISIONS}.md`.
 - **Dependencies:** `I1`.
 - **Expected Result:** Fast local indexing and synchronized lexical + vector stores.
-- **Testing Approach:** Indexing throughput benchmark on 1,000+ chunks + stale-chunk deletion integrity tests.
+- **Testing Approach:** `1,050`-chunk throughput benchmark, `v3 -> v4` backfill + reindex, CPU/MPS parity, rollback & stale-chunk deletion integrity tests (`164/164` Swift + `58/58` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** Index/delete consistency 100%; embedding runs offline with zero external API calls.
-- **Completion Report:** Vector index benchmark & throughput numbers.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/I2_Embeddings_And_Dual_Indexing.md`](../Documentation/MILESTONE_REPORTS/I2_Embeddings_And_Dual_Indexing.md).
 
 ### `I3` — Hybrid Search (BM25 + Vector RRF), Filtering, Context Assembly & Citations
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-09`, `ADR-046`)
 - **Objective:** Implement hybrid retrieval, relevance gating, and grounded source-attributed prompt assembly.
 - **Detailed Tasks:**
-  1. Implement parallel FTS5 BM25 + Vector Cosine search merged via Reciprocal Rank Fusion (RRF).
-  2. Add relevance threshold filtering, optional lightweight reranker/MMR deduplication, and token-budgeted `RAGContextPacker`.
-  3. Attach explicit clickable source citations (`path`, `section`, `page`, `snippet`) to `CognitiveEngine` responses.
-- **Files / Modules Affected:** `backend/echo_core/rag/`, `backend/echo_core/cognitive/`, `backend/tests/`.
+  1. Implemented parallel FTS5 BM25 + Vector Cosine search merged via Reciprocal Rank Fusion (`HybridRetriever`, `rrf_k = 60`, small-corpus term-coverage normalization floor in `DualIndexStore.search_lexical`).
+  2. Added noise relevance gating, normalized MMR duplicate suppression, and token-budgeted `RAGContextPacker` (`[Retrieved Knowledge Context]`, priority `700`).
+  3. Attached clickable `file://` `RagCitation` metadata (`source_path`, `section`, `page_number`, `snippet`) to `POST /v1/rag/search`, `POST /v1/cognitive/chat` SSE `metadata`/`done`, and `EchoBridge.BridgeRagCitation`.
+- **Files / Modules Affected:** `backend/echo_core/rag/{__init__.py,dual_index.py,retriever.py,citations.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/BridgeDTOs.swift`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `backend/tests/test_rag_hybrid_and_citations.py`, `docs/ARCHITECTURAL_DECISIONS.md` (`ADR-046`).
 - **Dependencies:** `I2`.
 - **Expected Result:** Queries combine exact keyword hits and semantic matches while refusing irrelevant noise.
-- **Testing Approach:** `pytest` verifying RRF fusion beats single-mode retrieval on mixed exact-identifier + conceptual queries, plus low-relevance rejection.
+- **Testing Approach:** `pytest` verifying RRF fusion beats single-mode retrieval on mixed exact-identifier + conceptual queries, low-relevance noise rejection, MMR duplicate suppression, budget packing, and E2E cognitive chat citations (`164/164` Swift + `63/63` `pytest` + Ruff clean + `CODESIGN_STRICT_OK`).
 - **Acceptance Criteria:** Relevant chunks returned with accurate citations; unrelated queries return empty RAG context rather than polluting prompts.
-- **Completion Report:** Hybrid vs single-mode comparison metrics.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/I3_Hybrid_Search_RRF_And_Citations.md`](../Documentation/MILESTONE_REPORTS/I3_Hybrid_Search_RRF_And_Citations.md).
 
 ### `I4` — RAG Collection UI, Cognitive Grounding & Retrieval Evaluation Suite
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-09`, `ADR-047`, **Closes `PHASE-I`**)
 - **Objective:** Expose user-facing document collection management in `Echo.app` and verify retrieval quality via an offline evaluation suite.
 - **Detailed Tasks:**
-  1. Build SwiftUI `KnowledgeCollectionsView` (add/remove folders/files, view index status, trigger re-index) + clickable citation rendering in `ChatPopover`.
-  2. Wire Cognitive query routing (decide when RAG is warranted vs conversational chat).
-  3. Build offline RAG eval suite measuring `Recall@K`, `MRR`, and citation accuracy on curated test docs.
-- **Files / Modules Affected:** `Sources/EchoApp/UI/`, `Sources/EchoBridge/`, `backend/echo_core/rag/`, `backend/tests/`.
+  1. Built lazy SwiftUI `KnowledgeCollectionsView` / `KnowledgeCollectionsViewModel` / `KnowledgeCollectionsWindowController` (`add/remove files & folders`, index status, search preview, `Re-index`) under `"Knowledge Collections…"` + clickable `file://` citation pills in `ChatPopoverView` / `ChatPopoverViewModel`.
+  2. Implemented zero-LLM `RagQueryRouter` (`router.py`) on `/v1/cognitive/chat` + full `/v1/rag/{collections,ingest,sources/{id},reindex}` UDS & `EchoBridge` integration.
+  3. Built offline `RagEvaluator` (`evaluation.py`) achieving **`Recall@5 = 1.0`**, **`MRR = 1.0`**, **`citation_accuracy = 1.0`**, and **`noise_refusal_rate = 1.0`** with zero writes into `MemoryRepository`.
+- **Files / Modules Affected:** `Sources/EchoApp/{AppDelegate.swift,UI/{KnowledgeCollections*,ChatPopover*,StatusBarController.swift}}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `backend/echo_core/rag/{__init__.py,registry.py,router.py,evaluation.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Tests/{EchoBridgeTests,EchoAppTests}/`, `backend/tests/test_rag_routing_collections_and_eval.py`.
 - **Dependencies:** `I3`.
 - **Expected Result:** Full local RAG workflow from adding a folder to receiving grounded, cited answers.
-- **Testing Approach:** Offline `Recall@5` / `MRR` suite + live UI folder indexing & citation click-through check.
+- **Testing Approach:** Offline `Recall@5` / `MRR` eval + live `SidecarSupervisor` UDS RAG lifecycle + ViewModel/window teardown (`167/167` Swift + `66/66` `pytest` + Ruff clean + `CODESIGN_STRICT_OK` + `BOUNDARY_CLEAN`).
 - **Acceptance Criteria:** `Recall@5` and `MRR` meet baseline targets in `TESTING.md`; Memory and RAG remain cleanly separated.
-- **Completion Report:** `PHASE-I` sign-off & eval metrics.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/I4_Knowledge_UI_Routing_And_Eval.md`](../Documentation/MILESTONE_REPORTS/I4_Knowledge_UI_Routing_And_Eval.md).
 
 ---
 
 ## PHASE-J — Rapid Learning
 
 ### `J1` — Feedback Model, Classifier & `learning_events` Audit Store
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-09`, `ADR-048`)
 - **Objective:** Capture and classify user feedback (explicit corrections, preference statements, implicit dismissals/interruptions) into an auditable store.
 - **Detailed Tasks:**
-  1. Define `FeedbackEvent` (`explicit_correction`, `explicit_preference`, `implicit_dismissal`, `task_outcome`) and SQLite `learning_events` table (`before_state`, `after_state`, `confidence`, `reverted_at`).
-  2. Implement `FeedbackInterpreter` in `echo_core/learning/` (deterministic rules + fast LLM classification for nuanced natural-language corrections).
-  3. Capture implicit desktop signals (e.g., user cancels proactive prompt or drags ECHO away immediately after an action) in `EchoBehaviour`.
-- **Files / Modules Affected:** `backend/echo_core/learning/`, `backend/echo_core/storage/`, `Sources/EchoBehaviour/`, `backend/tests/`.
+  1. Defined `FeedbackEvent` (`explicit_correction`, `explicit_preference`, `implicit_dismissal`, `task_outcome`) and SQLite `v5` `learning_events` table (`before_state_json`, `after_state_json`, `confidence`, `polarity`, `reverted_at`).
+  2. Implemented `FeedbackInterpreter` in `backend/echo_core/learning/interpreter.py` (deterministic rules + `ModelTier.FAST` fallback with secret/chatter filtering, `1.0` curated phrase precision).
+  3. Captured implicit desktop dismissal signals (`draggedShortlyAfterAutonomousAction`, `wanderInterruptedByUser`, `cancelledProactivePrompt`) cleanly via pure-Swift `ImplicitFeedbackDetector` (`Sources/EchoBehaviour/FeedbackSignals.swift`) wired into `EchoBehaviorController`.
+- **Files / Modules Affected:** `backend/echo_core/learning/{__init__.py,types.py,store.py,interpreter.py}`, `backend/echo_core/storage/sqlite.py` (`v5`), `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBehaviour/FeedbackSignals.swift`, `Sources/EchoPresence/Behavior/EchoBehaviorController.swift`, `backend/tests/test_learning_feedback_and_audit.py`, `Tests/EchoBehaviourTests/EchoBehaviourE4Tests.swift`, `Tests/EchoPresenceTests/EchoBehaviorTests.swift`.
 - **Dependencies:** `PHASE-D`, `PHASE-H`.
 - **Expected Result:** Structured, confidence-scored feedback events logged cleanly without mutating NN weights.
-- **Testing Approach:** `pytest` across curated correction phrasing + implicit interruption signal tests.
+- **Testing Approach:** `pytest` across curated correction/preference/behaviour/task phrasing, fast-LLM fallback, `POST /v1/learning/interpret`, `BehaviourMLP` bundle immutability, plus Swift `ImplicitFeedbackDetector` & `EchoBehaviorController` tests (`169/169` Swift + `70/70` `pytest` + Ruff clean + `CODESIGN_STRICT_OK` + `BOUNDARY_CLEAN`).
 - **Acceptance Criteria:** Distinguishes factual corrections, style preferences, and behavioural feedback accurately.
-- **Completion Report:** Classifier precision on test phrases.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/J1_Feedback_Model_And_Audit_Store.md`](../Documentation/MILESTONE_REPORTS/J1_Feedback_Model_And_Audit_Store.md).
 
 ### `J2` — Preference Updates, Bounded `BehaviourPolicyDelta` & Live `WS` Push
-- **Status:** `PLANNED`
-- **Objective:** Apply validated rapid-learning updates to `PreferenceMemory` and Swift `EchoBehaviour` policy deltas in real time.
+- **Status:** `COMPLETED` (`2026-12-09`, `ADR-049`)
+- **Objective:** Apply validated rapid-learning updates to `PreferenceMemory`, `SemanticMemory`, and Swift `EchoBehaviour` policy deltas in real time.
 - **Detailed Tasks:**
-  1. Implement `PolicyDeltaEngine` translating behavioural feedback into bounded modifiers (`[-0.5, +0.5]`) scoped by context (e.g., `app_category` or global).
-  2. Route factual corrections to `SemanticMemory` (`superseded_by`) and communication feedback to `PreferenceMemory`.
-  3. Push active policy deltas immediately over `WS /v1/events` to `EchoBehaviour` Stage 3 scorer (and sync on startup).
-- **Files / Modules Affected:** `backend/echo_core/learning/`, `Sources/EchoBehaviour/`, `Sources/EchoBridge/`, `backend/tests/`, `Tests/EchoBehaviourTests/`.
+  1. Implemented `PolicyDeltaEngine` (`backend/echo_core/learning/policy.py`) + SQLite `v6` `behaviour_policy_deltas` (`sqlite.py`, `store.py`) translating behavioural feedback into bounded modifiers (`[-0.5, +0.5]`) scoped by context (e.g., `development`/`coding`, `browser`, or `global`).
+  2. Routed factual corrections (`explicit_correction`) to `SemanticMemory` (`superseded_by`, preserving `user_pinned` facts) and communication feedback to `PreferenceMemory` (taking effect on the next cognitive turn).
+  3. Broadcast active policy deltas over `WS /v1/events` (`learning.policy_delta_updated`) + exposed `POST /v1/learning/apply` & `GET /v1/learning/deltas`, synced into pure-Swift `BehaviourPolicyDeltaStore` (`Sources/EchoBehaviour/PolicyDeltas.swift`) -> `EchoBehaviorController` via `EchoBridge` and `AppDelegate`.
+- **Files / Modules Affected:** `backend/echo_core/learning/{__init__.py,types.py,store.py,policy.py}`, `backend/echo_core/storage/sqlite.py` (`v6`), `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBehaviour/PolicyDeltas.swift`, `Sources/EchoPresence/Behavior/EchoBehaviorController.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/AppDelegate.swift`, `backend/tests/test_learning_policy_deltas_and_ws.py`, `Tests/{EchoBehaviourTests/EchoBehaviourJ2Tests,EchoPresenceTests/EchoBehaviorJ2Tests,EchoBridgeTests/EchoBridgeJ2Tests,EchoAppTests/EchoAppJ2Tests}.swift`.
 - **Dependencies:** `J1`.
 - **Expected Result:** Saying *"Stop following my cursor while I code"* or *"Be more concise"* changes behaviour/replies immediately on the next tick/turn.
-- **Testing Approach:** End-to-end integration tests verifying live `WS` delta delivery, clamp enforcement (`[-0.5, +0.5]`), and immediate utility shift.
+- **Testing Approach:** End-to-end integration tests verifying live `WS` delta delivery over `0600` UDS, clamp enforcement (`[-0.5, +0.5]`), Stage 1 `HardSafetyGate` non-bypassability, and immediate utility/prompt shift (`176/176` Swift + `74/74` `pytest` + Ruff clean + `CODESIGN_STRICT_OK` + `BOUNDARY_CLEAN`).
 - **Acceptance Criteria:** Deltas never bypass Stage 1 safety gates or exceed clamp bounds; effect is observable within 1 turn/tick.
-- **Completion Report:** Live adaptation trace & clamp tests.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/J2_Preference_Updates_Policy_Deltas_And_WS_Push.md`](../Documentation/MILESTONE_REPORTS/J2_Preference_Updates_Policy_Deltas_And_WS_Push.md).
 
 ### `J3` — Confidence Gating, Rollback UI & Non-Destabilization Tests
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-050`, closes `PHASE-J`)
 - **Objective:** Make every rapid-learning adaptation inspectable, confidence-gated, and 100% reversible by the user.
 - **Detailed Tasks:**
-  1. Implement confidence/repetition gate (single ambiguous implicit signal decays rather than hard-locking a rule).
-  2. Implement `rollback_learning_event(event_id)` restoring exact `before_state` in SQLite and pushing reversion over `WS`.
-  3. Add SwiftUI `LearningHistoryView` with one-click **Undo**, plus regression tests confirming NN weights remain untouched.
-- **Files / Modules Affected:** `backend/echo_core/learning/`, `Sources/EchoApp/UI/`, `backend/tests/`.
+  1. Implemented `ConfidenceGateConfig` in `PolicyDeltaEngine` (`backend/echo_core/learning/policy.py`) gating weak/implicit signals (`>= 2` agreeing signals within `1800s` decay window, rejecting `< 0.40` noise cleanly).
+  2. Implemented `rollback_learning_event(event_id)` (`policy.py`, `store.py`, `MemoryRepository.clear_superseded`) restoring exact `before_state` across `BehaviourPolicyDelta`, `PreferenceMemory`, and `SemanticMemory`, exposed via `POST /v1/learning/events/{id}/rollback` with live `WS /v1/events` reversion broadcast.
+  3. Added lazy SwiftUI `LearningHistoryView` / `LearningHistoryViewModel` / `LearningHistoryWindowController` (`"What ECHO Learned…"`, one-click **Undo**) + regression tests confirming `BehaviourMLP` bundle checksums stay unchanged.
+- **Files / Modules Affected:** `backend/echo_core/learning/{__init__.py,store.py,policy.py}`, `backend/echo_core/memory/repository.py`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/UI/{LearningHistoryViewModel.swift,LearningHistoryView.swift,LearningHistoryWindowController.swift,StatusBarController.swift}`, `Sources/EchoApp/AppDelegate.swift`, `backend/tests/test_learning_gating_and_rollback.py`, `Tests/EchoBridgeTests/EchoBridgeJ3Tests.swift`, `Tests/EchoAppTests/EchoAppJ3Tests.swift`.
 - **Dependencies:** `J2`.
 - **Expected Result:** Users can inspect *what ECHO learned, why,* and revert any adaptation cleanly.
-- **Testing Approach:** Rollback round-trip state equality tests + repeated-noise resilience tests.
+- **Testing Approach:** Rollback round-trip state equality tests + repeated-noise resilience + live UDS WS rollback tests (`179/179` Swift + `77/77` `pytest` + Ruff clean + `CODESIGN_STRICT_OK` + `BOUNDARY_CLEAN`).
 - **Acceptance Criteria:** Rollback restores identical prior `PreferenceMemory` and `BehaviourPolicyDelta` state; NN artifact checksums unchanged.
-- **Completion Report:** `PHASE-J` sign-off.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/J3_Confidence_Gating_Rollback_UI_And_Phase_J_Closure.md`](../Documentation/MILESTONE_REPORTS/J3_Confidence_Gating_Rollback_UI_And_Phase_J_Closure.md).
 
 ---
 
 ## PHASE-K — Personality & Internal State
 
 ### `K1` — `PersonalityEngine` Trait Model & Cognitive Style Integration
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-051`)
 - **Objective:** Implement ECHO's 8-dimension personality profile and wire it into `CognitiveEngine` without overriding user preferences.
 - **Detailed Tasks:**
-  1. Implement `PersonalityProfile` (`curiosity`, `humor`, `playfulness`, `sociability`, `confidence`, `patience`, `calmness`, `initiative` in `[0,1]`) + curated starter presets.
-  2. Implement `PersonalityPromptTranslator` injecting clear style guidance into `PromptAssembler` with lower precedence than explicit `PreferenceMemory` corrections.
-  3. Sync `PersonalityBehaviourPriors` to Swift `EchoBehaviour` on startup/update.
-- **Files / Modules Affected:** `backend/echo_core/personality/`, `backend/echo_core/cognitive/`, `Sources/EchoBehaviour/`, `backend/tests/`.
+  1. Implemented `PersonalityProfile` (`curiosity`, `humor`, `playfulness`, `sociability`, `confidence`, `patience`, `calmness`, `initiative` in `[0,1]`) + curated `STARTER_PRESETS` (`balanced`, `calm`, `playful`, `curious`, `focused_mentor`) persisted via SQLite `v7` `personality_state` (`backend/echo_core/personality/`).
+  2. Implemented `PersonalityPromptTranslator` injecting `[Personality Style]` (`priority = 400`, strictly below `PreferenceMemory` `1000`) into `PromptAssembler`, suppressing witty/verbose hints automatically when explicit `PreferenceMemory` brevity/style overrides are active.
+  3. Synced clamped `PersonalityBehaviourPriors` (`[-0.25, +0.25]` biases & `[0.5, 1.5]` multipliers) to pure-Swift `EchoBehaviour` (`Sources/EchoBehaviour/PersonalityPriors.swift`) -> `UtilityScorer` / `EchoBehaviorController` on startup and live via `WS personality.updated`.
+- **Files / Modules Affected:** `backend/echo_core/personality/{__init__.py,types.py,presets.py,translator.py,engine.py}`, `backend/echo_core/storage/sqlite.py` (`v7`), `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBehaviour/{PersonalityPriors.swift,UtilityScorer.swift}`, `Sources/EchoPresence/Behavior/EchoBehaviorController.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/AppDelegate.swift`, `backend/tests/test_personality_engine_and_style.py`, `Tests/{EchoBehaviourTests/EchoBehaviourK1Tests,EchoBridgeTests/EchoBridgeTests,EchoAppTests/EchoAppK1Tests}.swift`.
 - **Dependencies:** `PHASE-G`, `PHASE-J`.
 - **Expected Result:** ECHO maintains a consistent, configurable voice that yields gracefully to explicit user preferences.
-- **Testing Approach:** Prompt precedence tests (explicit concise preference overrides playful verbosity) + trait bounds validation.
+- **Testing Approach:** Prompt precedence tests (explicit concise preference overrides playful verbosity), tight-budget drop order, trait clamping, and live UDS+WS sync (`183/183` Swift + `80/80` `pytest` + Ruff clean + `CODESIGN_STRICT_OK` + `BOUNDARY_CLEAN`).
 - **Acceptance Criteria:** Trait profiles validate cleanly; explicit preferences always take precedence over personality defaults.
-- **Completion Report:** Precedence & prompt consistency report.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/K1_PersonalityEngine_And_Cognitive_Style.md`](../Documentation/MILESTONE_REPORTS/K1_PersonalityEngine_And_Cognitive_Style.md).
 
 ### `K2` — Full Homeostatic `InternalState` (6 Variables, Drift & Checkpoint Persistence)
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-052`)
 - **Objective:** Expand `EchoBehaviour`'s minimal `InternalState` seed into the full 6-variable homeostatic system (`energy`, `engagement`, `curiosity`, `focus`, `playfulness`, `calmness`).
 - **Detailed Tasks:**
   1. Implement homeostatic drift curves pulling each `[0.0, 1.0]` variable smoothly toward `PersonalityBehaviourPriors` baselines.
   2. Wire activity/rest dynamics (`sleep` restores `energy`; continuous interaction consumes `energy` and raises `engagement`; long idle raises `curiosity` up to cap).
   3. Persist state checkpoints across app restarts with elapsed-time catch-up decay on relaunch.
-- **Files / Modules Affected:** `Sources/EchoBehaviour/InternalState/`, `Tests/EchoBehaviourTests/`.
+- **Files / Modules Affected:** `Sources/EchoBehaviour/{InternalState.swift,InternalStateCheckpoint.swift,BehaviourConfigLoader.swift,BehaviourArbitrator.swift}`, `Sources/EchoPresence/Behavior/EchoBehaviorController.swift`, `Sources/EchoApp/{AppDelegate.swift,UI/BehaviourInspectorView.swift}`, `Tests/EchoBehaviourTests/EchoBehaviourK2Tests.swift`, `Tests/EchoPresenceTests/EchoBehaviorK2Tests.swift`, `Tests/EchoAppTests/EchoAppTests.swift`.
 - **Dependencies:** `K1`, `PHASE-D`.
 - **Expected Result:** ECHO's simulated state evolves organically over the day and persists coherently across restarts.
 - **Testing Approach:** Time-step simulation tests verifying `[0,1]` invariants, asymptotic drift, rest recovery, and checkpoint restore after simulated 8-hour gap.
 - **Acceptance Criteria:** No variable ever leaves `[0.0, 1.0]`; zero non-sentience violations in any UI copy.
-- **Completion Report:** Drift simulation plots/logs + checkpoint tests.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/K2_Full_Homeostatic_InternalState.md`](../Documentation/MILESTONE_REPORTS/K2_Full_Homeostatic_InternalState.md).
 
 ### `K3` — Personality & State User Controls & Cross-System Evaluation
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-053`, closes `PHASE-K`)
 - **Objective:** Provide intuitive user controls for personality traits and validate end-to-end behavioural/conversational coherence.
 - **Detailed Tasks:**
   1. Build SwiftUI `PersonalitySettingsView` (trait sliders, presets, non-sentience info note, live `InternalState` monitor in debug inspector).
   2. Verify changing personality traits updates both `EchoBehaviour` tendencies and `CognitiveEngine` tone coherently.
-- **Files / Modules Affected:** `Sources/EchoApp/UI/`, `Sources/EchoBridge/`, `Tests/EchoBehaviourTests/`.
+- **Files / Modules Affected:** `Sources/EchoApp/{UI/{PersonalitySettingsViewModel.swift,PersonalitySettingsView.swift,PersonalitySettingsWindowController.swift,StatusBarController.swift,SettingsViewModel.swift,SettingsView.swift},AppDelegate.swift}`, `Sources/EchoBridge/BridgeDTOs.swift`, `Tests/EchoAppTests/{EchoAppK3Tests.swift,EchoAppTests.swift}`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `backend/tests/test_personality_cross_system_eval.py`.
 - **Dependencies:** `K2`.
 - **Expected Result:** User can tune ECHO's personality safely and observe coherent changes across motion and conversation.
 - **Testing Approach:** End-to-end preset-switch verification across `EchoBehaviour` + `CognitiveEngine`.
 - **Acceptance Criteria:** All `PHASE-K` tests pass; zero regressions in Rapid Learning overrides.
-- **Completion Report:** `PHASE-K` sign-off.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/K3_Personality_Controls_And_Phase_K_Closure.md`](../Documentation/MILESTONE_REPORTS/K3_Personality_Controls_And_Phase_K_Closure.md).
 
 ---
 
 ## PHASE-L — Voice
 
 ### `L1` — `AVAudioEngine` Architecture, Mic Permissions, VAD & Activation
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-054`)
 - **Objective:** Build the low-latency macOS audio pipeline (`AVAudioEngine`), Microphone TCC permission flow, VAD, and push-to-talk/hotkey activation.
 - **Detailed Tasks:**
   1. Add `NSMicrophoneUsageDescription` to `Info.plist.template` and `AudioPermissionManager` in `EchoPlatform`.
   2. Implement `AudioSessionEngine` (`AVAudioEngine` input tap, RMS/VAD energy detector, silence timeout, ephemeral ring buffer).
   3. Add global push-to-talk hotkey & UI mic button triggering `EchoBehaviour` `listen` priority state.
-- **Files / Modules Affected:** `Resources/Info.plist.template`, `Sources/EchoPlatform/Voice/`, `Sources/EchoBehaviour/`, `Tests/EchoPlatformTests/`.
+- **Files / Modules Affected:** `Resources/Info.plist.template`, `Package.swift`, `Sources/EchoPlatform/Voice/{AudioPermissionManager.swift,AudioSessionEngine.swift,PushToTalkHotkey.swift}`, `Sources/EchoApp/{AppDelegate.swift,UI/{ChatPopoverViewModel.swift,ChatPopoverView.swift}}`, `Tests/EchoPlatformTests/AudioVoiceL1Tests.swift`, `Tests/EchoAppTests/{EchoAppL1Tests.swift,EchoAppTests.swift}`.
 - **Dependencies:** `PHASE-B`, `PHASE-D`.
 - **Expected Result:** Reliable mic capture with permission handling, VAD end-of-speech detection, and zero audio saved to disk.
 - **Testing Approach:** Audio state-machine unit tests (permission denied, silence timeout, cancel) + live macOS mic input test.
 - **Acceptance Criteria:** Denied mic permission surfaces clear recovery link to System Settings without crashing; audio buffers stay in RAM only.
-- **Completion Report:** Mic latency & permission test results.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/L1_AVAudioEngine_Permissions_VAD.md`](../Documentation/MILESTONE_REPORTS/L1_AVAudioEngine_Permissions_VAD.md).
 
 ### `L2` — `STTProvider` Abstraction, Streaming Transcription & Cognitive Wiring
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-055`)
 - **Objective:** Transcribe captured speech via a swappable `STTProvider` (starting with Apple on-device `Speech` or local Whisper) and feed `CognitiveEngine`.
 - **Detailed Tasks:**
   1. Define `STTProvider` protocol and implement primary adapter (e.g., Apple `SFSpeechRecognizer` on-device or local Whisper).
   2. Stream partial/final transcript to `ChatPopover` and submit final utterance to `CognitiveEngine` (`think` state).
   3. Handle empty/noise-only transcripts gracefully (return to `idle` without spurious LLM calls).
-- **Files / Modules Affected:** `Sources/EchoPlatform/Voice/`, `backend/echo_core/voice/`, `Sources/EchoApp/`, `Tests/EchoPlatformTests/`.
+- **Files / Modules Affected:** `Resources/Info.plist.template`, `Package.swift`, `Sources/EchoPlatform/Voice/STTProvider.swift`, `backend/echo_core/voice/{__init__.py,stt.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/{Voice/BackendUDSSTTProvider.swift,UI/{ChatPopoverViewModel.swift,ChatPopoverView.swift},AppDelegate.swift}`, `Tests/EchoPlatformTests/AudioVoiceL2Tests.swift`, `Tests/EchoAppTests/EchoAppL2Tests.swift`, `backend/tests/test_voice_stt.py`.
 - **Dependencies:** `L1`, `PHASE-G`.
 - **Expected Result:** Spoken phrases transcribe accurately and initiate a grounded cognitive response.
 - **Testing Approach:** Pre-recorded WAV fixture tests through `STTProvider` + empty-transcript guard tests.
 - **Acceptance Criteria:** Partial transcripts appear live; empty/noise audio triggers 0 LLM calls.
-- **Completion Report:** Transcription accuracy & latency notes.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/L2_STTProvider_Streaming_Transcription.md`](../Documentation/MILESTONE_REPORTS/L2_STTProvider_Streaming_Transcription.md).
 
 ### `L3` — `TTSProvider` Abstraction, Audio Playback & Barge-In Interruption
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-10`, `ADR-056`)
 - **Objective:** Synthesize ECHO's spoken replies via `TTSProvider` with sentence-level streaming and instant barge-in interruption.
 - **Detailed Tasks:**
   1. Define `TTSProvider` protocol and implement initial adapter (`AVSpeechSynthesizer` / local neural TTS or cloud TTS).
   2. Sentence-chunk streamed LLM tokens into queued audio playback.
   3. Implement barge-in: user speech VAD or hotkey during playback immediately halts `AVAudioEngine` output, cancels active SSE stream, and switches to `listen`.
-- **Files / Modules Affected:** `Sources/EchoPlatform/Voice/`, `backend/echo_core/voice/`, `Sources/EchoBridge/`.
+- **Files / Modules Affected:** `Sources/EchoPlatform/Voice/TTSProvider.swift`, `backend/echo_core/voice/{__init__.py,tts.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/{Voice/BackendUDSTTSProvider.swift,UI/ChatPopoverViewModel.swift,AppDelegate.swift}`, `Tests/EchoPlatformTests/AudioVoiceL3Tests.swift`, `Tests/EchoAppTests/EchoAppL3Tests.swift`, `backend/tests/test_voice_tts.py`.
 - **Dependencies:** `L2`.
 - **Expected Result:** Natural spoken dialogue with snappy interruption when the user speaks over ECHO.
 - **Testing Approach:** Barge-in state-machine tests + speaker/mic echo-threshold test on MacBook Air hardware.
 - **Acceptance Criteria:** Barge-in stops audio and cancels LLM stream cleanly within ~150 ms; zero lingering audio buffers.
-- **Completion Report:** Barge-in latency & echo-handling notes.
+- **Completion Report:** [`Documentation/MILESTONE_REPORTS/L3_TTSProvider_Playback_BargeIn.md`](../Documentation/MILESTONE_REPORTS/L3_TTSProvider_Playback_BargeIn.md).
 
 ### `L4` — Audio-Driven `listen`/`talk` Animations & Voice Error Recovery
 - **Status:** `PLANNED`
@@ -997,7 +961,7 @@ Every milestone follows the mandatory 10-step workflow:
 - **Completion Report:** Security & privacy audit checklist.
 
 ### `P4` — UI/Behaviour Polish, Documentation Sync & Final System Review
-- **Status:** `PLANNED`
+- **Status:** `COMPLETED` (`2026-12-16`, `ADR-072`)
 - **Objective:** Finalize visual/interaction polish, ensure all `docs/` match the actual implementation, and run final release-readiness verification.
 - **Detailed Tasks:**
   1. Polish popover transitions, menu bar clarity, settings ergonomics, and animation edge cases.

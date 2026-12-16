@@ -160,7 +160,7 @@ public final class EchoContextMonitor {
 
     private func startFallbackTimer() {
         pollingTimer?.invalidate()
-        pollingTimer = Timer.scheduledTimer(
+        let timer = Timer.scheduledTimer(
             withTimeInterval: configuration.monitoringInterval,
             repeats: true
         ) { [weak self] _ in
@@ -168,6 +168,8 @@ public final class EchoContextMonitor {
                 self?.refreshContext()
             }
         }
+        timer.tolerance = configuration.monitoringInterval * 0.25
+        pollingTimer = timer
     }
 
     private func removeObserversAndTimers() {

@@ -12,22 +12,64 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "EchoBehaviour",
+            path: "Sources/EchoBehaviour"
+        ),
+        .target(
+            name: "EchoBridge",
+            dependencies: ["EchoBehaviour"],
+            path: "Sources/EchoBridge"
+        ),
+        .target(
+            name: "EchoPlatform",
+            path: "Sources/EchoPlatform",
+            linkerSettings: [
+                .linkedFramework("Security"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("Vision"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("Speech"),
+            ]
+        ),
+        .target(
             name: "EchoPresence",
+            dependencies: ["EchoBehaviour"],
             path: "Sources/EchoPresence"
         ),
         .executableTarget(
             name: "EchoApp",
-            dependencies: ["EchoPresence"],
+            dependencies: ["EchoPresence", "EchoBehaviour", "EchoBridge", "EchoPlatform"],
             path: "Sources/EchoApp"
         ),
         .testTarget(
+            name: "EchoBehaviourTests",
+            dependencies: ["EchoBehaviour"],
+            path: "Tests/EchoBehaviourTests"
+        ),
+        .testTarget(
+            name: "EchoBridgeTests",
+            dependencies: ["EchoBridge", "EchoBehaviour"],
+            path: "Tests/EchoBridgeTests"
+        ),
+        .testTarget(
             name: "EchoPresenceTests",
-            dependencies: ["EchoPresence"],
+            dependencies: ["EchoPresence", "EchoBehaviour"],
             path: "Tests/EchoPresenceTests"
         ),
         .testTarget(
+            name: "EchoPlatformTests",
+            dependencies: ["EchoPlatform"],
+            path: "Tests/EchoPlatformTests"
+        ),
+        .testTarget(
             name: "EchoAppTests",
-            dependencies: ["EchoApp", "EchoPresence"],
+            dependencies: ["EchoApp", "EchoPresence", "EchoBehaviour", "EchoBridge", "EchoPlatform"],
             path: "Tests/EchoAppTests"
         )
     ]

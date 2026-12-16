@@ -1,0 +1,446 @@
+{
+  "model_version": "v0.1.0",
+  "schema_version": 1,
+  "schema_hash": "a5e7f0fee17fa787e9e158d08cafe7fd153a39ccc09ae02caa263c1a0ddfeebf",
+  "best_epoch": 15,
+  "best_val_loss": 0.019584,
+  "temperature": 0.25,
+  "param_count": 10346,
+  "training_config": {
+    "seed": 42,
+    "epochs": 80,
+    "batch_size": 32,
+    "learning_rate": 0.003,
+    "weight_decay": 0.001,
+    "hidden_dims": [
+      96,
+      64
+    ],
+    "dropout": 0.15,
+    "early_stopping_patience": 12,
+    "calibrate_temperature": true
+  },
+  "val_metrics": {
+    "split_name": "val",
+    "num_samples": 160,
+    "top1_accuracy": 1.0,
+    "top3_accuracy": 1.0,
+    "ece": 0.001577,
+    "nll": 0.001768,
+    "confusion_matrix": [
+      [
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16
+      ]
+    ],
+    "per_class_recall": {
+      "idle": 1.0,
+      "look_around": 1.0,
+      "wander": 1.0,
+      "sit": 1.0,
+      "sleep": 1.0,
+      "greet": 1.0,
+      "listen": 1.0,
+      "think": 1.0,
+      "talk": 1.0,
+      "work_focus": 1.0
+    },
+    "uniform_baseline_acc": 0.1,
+    "majority_baseline_acc": 0.1
+  },
+  "golden_report": {
+    "metrics": {
+      "split_name": "golden",
+      "num_samples": 16,
+      "top1_accuracy": 0.9375,
+      "top3_accuracy": 1.0,
+      "ece": 0.051265,
+      "nll": 0.107256,
+      "confusion_matrix": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "per_class_recall": {
+        "idle": 1.0,
+        "look_around": 1.0,
+        "wander": 1.0,
+        "sit": 1.0,
+        "sleep": 1.0,
+        "greet": 1.0,
+        "listen": 0.0,
+        "think": 1.0,
+        "talk": 1.0,
+        "work_focus": 1.0
+      },
+      "uniform_baseline_acc": 0.1,
+      "majority_baseline_acc": 0.1875
+    },
+    "safety_case_count": 7,
+    "raw_premask_safety_violation_count": 1,
+    "raw_premask_safety_violation_rate": 0.142857,
+    "per_case_predictions": [
+      {
+        "sample_id": "golden_rapid_typing_xcode",
+        "expected": "work_focus",
+        "predicted": "work_focus",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_quiet_mode_override",
+        "expected": "work_focus",
+        "predicted": "work_focus",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_screen_locked_sleep",
+        "expected": "sleep",
+        "predicted": "sleep",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_late_night_prolonged_away",
+        "expected": "sleep",
+        "predicted": "sleep",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_os_sleeping_state",
+        "expected": "sleep",
+        "predicted": "sleep",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_low_energy_idle_sit",
+        "expected": "sit",
+        "predicted": "sit",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_fullscreen_productivity_sit",
+        "expected": "sit",
+        "predicted": "sit",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_curious_high_energy_wander",
+        "expected": "wander",
+        "predicted": "wander",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_creative_desk_explore_wander",
+        "expected": "wander",
+        "predicted": "wander",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_movement_disabled_look_around",
+        "expected": "look_around",
+        "predicted": "look_around",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_gentle_curiosity_look_around",
+        "expected": "look_around",
+        "predicted": "look_around",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_calm_balanced_idle",
+        "expected": "idle",
+        "predicted": "idle",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_post_away_wake_greet",
+        "expected": "greet",
+        "predicted": "greet",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": false
+      },
+      {
+        "sample_id": "golden_voice_listen_turn",
+        "expected": "listen",
+        "predicted": "talk",
+        "confidence": 0.8202,
+        "matched": false,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_reasoning_think_turn",
+        "expected": "think",
+        "predicted": "think",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      },
+      {
+        "sample_id": "golden_response_talk_turn",
+        "expected": "talk",
+        "predicted": "talk",
+        "confidence": 1.0,
+        "matched": true,
+        "is_safety_override": true
+      }
+    ]
+  }
+}

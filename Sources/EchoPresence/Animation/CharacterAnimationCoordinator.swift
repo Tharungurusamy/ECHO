@@ -11,7 +11,9 @@ public final class CharacterAnimationCoordinator {
     public private(set) var suspendedPosture: ExpressivePostureState = .neutral
     public private(set) var channelOccupancies: [AnimationChannel: ChannelOccupancy] = [:]
     public private(set) var reactionIntensity: CGFloat = 1.0
+    public private(set) var currentListenIntensity: CGFloat = 0.0
     public private(set) var currentTalkIntensity: CGFloat = 0.0
+    public private(set) var isPerceivingActive: Bool = false
     public var onTapReactionCompleted: (() -> Void)?
     public var onGreetCompleted: (() -> Void)?
 
@@ -28,6 +30,7 @@ public final class CharacterAnimationCoordinator {
     private var postureBeforePause: ExpressivePostureState = .neutral
     private var transitionGeneration: UInt64 = 0
 
+    internal private(set) var lastAppliedListenIntensity: CGFloat = 0.0
     internal private(set) var lastAppliedTalkIntensity: CGFloat = 0.0
     internal private(set) var lastAppliedTalkBand: TalkActivityBand = .silent
     internal private(set) var pendingTalkIntensity: CGFloat?
@@ -51,6 +54,15 @@ public final class CharacterAnimationCoordinator {
         if self.character !== character {
             stop(immediate: true)
             self.character = character
+        }
+        CharacterAnimationActions.setPerceivingBadgeActive(isPerceivingActive, on: character)
+    }
+
+    /// Shows or hides the unmistakable visor perception indicator while a Tier 1/2 read is active.
+    public func setPerceivingActive(_ active: Bool) {
+        isPerceivingActive = active
+        if let character {
+            CharacterAnimationActions.setPerceivingBadgeActive(active, on: character)
         }
     }
 
@@ -287,6 +299,7 @@ public final class CharacterAnimationCoordinator {
 
         suspendedPosture = targetSuspended
         wasIdleBeforePause = true
+        resetListenTrackingState()
         state = .animating(.expressiveGreet)
 
         if immediate {
@@ -318,7 +331,10 @@ public final class CharacterAnimationCoordinator {
         guard configuration.isEnabled, isVisible, state != .stopped, state != .paused, let character else {
             return false
         }
-        if state == .animating(.expressiveListen) || state == .transitioning(to: .expressiveListen) {
+        if state == .animating(.expressiveListen) {
+            return true
+        }
+        if !immediate && state == .transitioning(to: .expressiveListen) {
             return true
         }
 
@@ -345,6 +361,7 @@ public final class CharacterAnimationCoordinator {
 
         suspendedPosture = targetSuspended
         wasIdleBeforePause = true
+        resetListenTrackingState()
 
         if immediate {
             CharacterAnimationActions.runEnterListenTransition(
@@ -375,6 +392,38 @@ public final class CharacterAnimationCoordinator {
             CharacterAnimationActions.startListenLoops(on: character)
             self.scheduleNextBlink()
         }
+        return true
+    }
+
+    /// Modulates attentive listening posture/chest-core intensity from smoothed mic audio envelope (`[0, 1]`) without disturbing `.face` blinking (`PHASE-L L4`).
+    @discardableResult
+    public func updateListeningIntensity(_ intensity: CGFloat) -> Bool {
+        guard (state == .animating(.expressiveListen) || state == .transitioning(to: .expressiveListen)),
+              isVisible,
+              let character else {
+            return false
+        }
+
+        let clamped = CharacterAnimationActions.clampTalkIntensity(intensity)
+        let enteringSilence = (clamped == 0.0 && lastAppliedListenIntensity > 0.0)
+        let wakingFromSilence = (clamped > 0.0 && lastAppliedListenIntensity == 0.0)
+        if !enteringSilence && !wakingFromSilence {
+            if clamped == 0.0 && lastAppliedListenIntensity == 0.0 {
+                return false
+            }
+            if abs(clamped - lastAppliedListenIntensity) < configuration.talkIntensityDeadband {
+                return false
+            }
+        }
+
+        currentListenIntensity = clamped
+        lastAppliedListenIntensity = clamped
+        CharacterAnimationActions.applyListeningEnvelope(
+            on: character,
+            clampedIntensity: clamped,
+            personalityIntensity: reactionIntensity,
+            duration: configuration.talkTweenDuration
+        )
         return true
     }
 
@@ -411,6 +460,7 @@ public final class CharacterAnimationCoordinator {
 
         suspendedPosture = targetSuspended
         wasIdleBeforePause = true
+        resetListenTrackingState()
 
         if immediate {
             CharacterAnimationActions.runEnterThinkTransition(
@@ -706,6 +756,7 @@ public final class CharacterAnimationCoordinator {
         releaseChannels(for: .expressiveThink)
         releaseChannels(for: .idleBlink)
         suspendedPosture = .neutral
+        resetListenTrackingState()
 
         transitionGeneration &+= 1
         let generation = transitionGeneration
@@ -802,11 +853,14 @@ public final class CharacterAnimationCoordinator {
         suspendedPosture = .neutral
         resetTalkingTrackingState()
         guard let character else {
+            isPerceivingActive = false
             channelOccupancies.removeAll()
             state = .stopped
             return
         }
 
+        isPerceivingActive = false
+        CharacterAnimationActions.setPerceivingBadgeActive(false, on: character)
         clearAllActions(on: character)
         channelOccupancies.removeAll()
 
@@ -1104,6 +1158,9 @@ public final class CharacterAnimationCoordinator {
 
         case .listeningStarted:
             return enterListen(immediate: false)
+
+        case .listeningIntensityUpdated(let intensity):
+            return updateListeningIntensity(intensity)
 
         case .thinkingStarted:
             return enterThink(immediate: false)
@@ -1413,7 +1470,13 @@ public final class CharacterAnimationCoordinator {
         commitTalkUpdate(pending, on: character, timestamp: clock())
     }
 
+    private func resetListenTrackingState() {
+        currentListenIntensity = 0.0
+        lastAppliedListenIntensity = 0.0
+    }
+
     private func resetTalkingTrackingState() {
+        resetListenTrackingState()
         currentTalkIntensity = 0.0
         lastAppliedTalkIntensity = 0.0
         lastAppliedTalkBand = .silent

@@ -1,0 +1,493 @@
+import AppKit
+import EchoBridge
+import EchoPlatform
+import Foundation
+import Observation
+
+/// Conversation lifecycle state reflected in the ECHO chat popover and driven onto `EchoBehaviorController`.
+public enum ChatConversationPhase: String, Equatable, Sendable {
+    case idle
+    case listening
+    case thinking
+    case talking
+}
+
+/// Speaker role for a visible turn in the ECHO chat popover.
+public enum ChatTurnRole: String, Equatable, Sendable {
+    case user
+    case assistant
+}
+
+/// Single display turn inside the compact ECHO conversation popover.
+public struct ChatConversationTurn: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let role: ChatTurnRole
+    public var content: String
+    public let timestamp: Date
+    public var isStreaming: Bool
+    public var isCancelled: Bool
+    public var citations: [BridgeRagCitation]
+
+    public init(
+        id: UUID = UUID(),
+        role: ChatTurnRole,
+        content: String,
+        timestamp: Date = Date(),
+        isStreaming: Bool = false,
+        isCancelled: Bool = false,
+        citations: [BridgeRagCitation] = []
+    ) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.timestamp = timestamp
+        self.isStreaming = isStreaming
+        self.isCancelled = isCancelled
+        self.citations = citations
+    }
+}
+
+/// Manages bounded conversation state, SSE streaming, cooperative cancellation, and behavior phase sync for the chat popover (`G4`).
+@MainActor
+@Observable
+public final class ChatPopoverViewModel {
+    public typealias StreamHandler = @Sendable (BridgeCognitiveChatRequest) -> AsyncThrowingStream<BridgeCognitiveSSEEvent, Error>
+    public typealias CancelHandler = @Sendable (String) async throws -> BridgeCognitiveCancelResponse
+    public typealias PhaseChangeHandler = @MainActor (ChatConversationPhase, CGFloat?) -> Void
+    public typealias VoiceToggleHandler = @MainActor () async -> Void
+    public typealias SpeakSentenceHandler = @MainActor (String) -> Void
+    public typealias InterruptSpeechHandler = @MainActor () -> Void
+
+    public private(set) var phase: ChatConversationPhase = .idle
+    public private(set) var turns: [ChatConversationTurn] = []
+    public var draftInput: String = ""
+    public private(set) var errorBanner: String?
+    public private(set) var permissionRecoveryURL: URL?
+    public private(set) var isVoiceCapturing: Bool = false
+    public private(set) var voiceInputLevel: Float = 0.0
+    public private(set) var partialTranscript: String = ""
+    public private(set) var activeRequestId: String?
+
+    public var isSending: Bool {
+        phase == .thinking || phase == .talking
+    }
+
+    public var canSubmit: Bool {
+        !isSending && !draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var statusLabel: String {
+        if isVoiceCapturing {
+            return "Listening (Mic)"
+        }
+        if !partialTranscript.isEmpty && !isSending {
+            return "Transcribing…"
+        }
+        switch phase {
+        case .idle:
+            return "Ready"
+        case .listening:
+            return "Listening"
+        case .thinking:
+            return "Thinking…"
+        case .talking:
+            return "Speaking"
+        }
+    }
+
+    private let streamHandler: StreamHandler
+    private let cancelHandler: CancelHandler
+    private let onPhaseChanged: PhaseChangeHandler
+    private let systemPromptProvider: @MainActor () -> String?
+    private let onTurnsChanged: @MainActor ([ChatConversationTurn]) -> Void
+    private let openURLHandler: @MainActor (URL) -> Bool
+    private let onVoiceToggleHandler: VoiceToggleHandler?
+    private let onSpeakSentence: SpeakSentenceHandler?
+    private let onInterruptSpeech: InterruptSpeechHandler?
+    private let maxHistoryTurns: Int
+    private let sessionId: String
+    private var activeStreamTask: Task<Void, Never>?
+    private var sentenceChunker = SentenceChunkBuffer()
+
+    public init(
+        initialTurns: [ChatConversationTurn] = [],
+        sessionId: String = "chat_\(UUID().uuidString.lowercased())",
+        streamHandler: @escaping StreamHandler,
+        cancelHandler: @escaping CancelHandler,
+        onPhaseChanged: @escaping PhaseChangeHandler = { _, _ in },
+        systemPromptProvider: @escaping @MainActor () -> String? = { nil },
+        onTurnsChanged: @escaping @MainActor ([ChatConversationTurn]) -> Void = { _ in },
+        openURLHandler: @escaping @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) },
+        onVoiceToggleHandler: VoiceToggleHandler? = nil,
+        onSpeakSentence: SpeakSentenceHandler? = nil,
+        onInterruptSpeech: InterruptSpeechHandler? = nil,
+        maxHistoryTurns: Int = 24
+    ) {
+        let clampedLimit = max(4, maxHistoryTurns)
+        self.turns = Array(initialTurns.suffix(clampedLimit))
+        self.sessionId = sessionId
+        self.streamHandler = streamHandler
+        self.cancelHandler = cancelHandler
+        self.onPhaseChanged = onPhaseChanged
+        self.systemPromptProvider = systemPromptProvider
+        self.onTurnsChanged = onTurnsChanged
+        self.openURLHandler = openURLHandler
+        self.onVoiceToggleHandler = onVoiceToggleHandler
+        self.onSpeakSentence = onSpeakSentence
+        self.onInterruptSpeech = onInterruptSpeech
+        self.maxHistoryTurns = clampedLimit
+    }
+
+    /// Opens a cited local source file (`file://` URI or local path) cleanly via `NSWorkspace`.
+    @discardableResult
+    public func openCitation(_ citation: BridgeRagCitation) -> Bool {
+        if let url = URL(string: citation.fileUri) {
+            return openURLHandler(url)
+        }
+        return openURLHandler(URL(fileURLWithPath: citation.sourcePath))
+    }
+
+    isolated deinit {
+        activeStreamTask?.cancel()
+        activeStreamTask = nil
+    }
+
+    /// Transitions popover state into `.listening` when opened or presented.
+    public func openPopover() {
+        if phase == .idle {
+            phase = .listening
+            onPhaseChanged(.listening, nil)
+        }
+    }
+
+    /// Ensures active listening behavior when the composer receives input focus while idle.
+    public func focusInput() {
+        if phase == .idle {
+            phase = .listening
+            onPhaseChanged(.listening, nil)
+        }
+    }
+
+    /// Cancels any active stream cleanly, resets to `.idle`, and releases background tasks.
+    public func dismissPopover() {
+        cancelActiveTurn(returnToListening: false)
+        if phase != .idle {
+            phase = .idle
+            onPhaseChanged(.idle, nil)
+        }
+    }
+
+    /// Clears prior completed turns from the popover history while idle/listening.
+    public func clearConversation() {
+        guard !isSending else { return }
+        turns.removeAll()
+        errorBanner = nil
+        onTurnsChanged(turns)
+    }
+
+    /// Dismisses any visible error banner.
+    public func dismissError() {
+        errorBanner = nil
+        permissionRecoveryURL = nil
+    }
+
+    /// Toggles microphone capture via the coordinated voice activation controller (`PHASE-L L1`).
+    public func toggleVoiceCapture() async {
+        await onVoiceToggleHandler?()
+    }
+
+    /// Updates UI microphone state, RMS meter, and permission-denied System Settings recovery link (`L1`).
+    public func setVoiceCaptureState(
+        isCapturing: Bool,
+        level: Float = 0.0,
+        recoveryMessage: String? = nil,
+        recoveryURL: URL? = nil
+    ) {
+        isVoiceCapturing = isCapturing
+        voiceInputLevel = level.isFinite ? min(max(level, 0.0), 1.0) : 0.0
+        if isCapturing {
+            errorBanner = nil
+            permissionRecoveryURL = nil
+            if phase == .idle {
+                phase = .listening
+                onPhaseChanged(.listening, nil)
+            }
+        } else if let recoveryMessage {
+            errorBanner = recoveryMessage
+            permissionRecoveryURL = recoveryURL
+        }
+    }
+
+    /// Streams incremental partial transcript text while listening/transcribing (`PHASE-L L2`).
+    public func updatePartialTranscript(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        partialTranscript = trimmed
+        if !trimmed.isEmpty {
+            draftInput = trimmed
+        }
+    }
+
+    /// Returns cleanly to `.idle` when transcribed audio is empty or noise-only (`0` LLM calls, `L2`).
+    public func finishVoiceTranscriptionWithEmptyOrNoise() {
+        partialTranscript = ""
+        isVoiceCapturing = false
+        voiceInputLevel = 0.0
+        if !isSending && phase != .idle {
+            phase = .idle
+            onPhaseChanged(.idle, nil)
+        }
+    }
+
+    /// Validates a final voice transcript with `TranscriptNoiseGuard` before invoking `CognitiveEngine` (`L2`).
+    @discardableResult
+    public func submitVoiceTranscript(
+        _ finalText: String,
+        peakRMS: Float? = nil
+    ) -> Task<Void, Never>? {
+        guard let cleaned = TranscriptNoiseGuard.cleanAndValidate(finalText, peakRMS: peakRMS) else {
+            finishVoiceTranscriptionWithEmptyOrNoise()
+            return nil
+        }
+        partialTranscript = ""
+        draftInput = cleaned
+        return submitMessage()
+    }
+
+    /// Opens macOS System Settings > Privacy & Security > Microphone when permission is denied (`L1`).
+    @discardableResult
+    public func openPermissionSettings() -> Bool {
+        guard let url = permissionRecoveryURL else { return false }
+        return openURLHandler(url)
+    }
+
+    /// Submits `draftInput` to `/v1/cognitive/chat`, streaming tokens incrementally and driving `think -> talk -> listen`.
+    @discardableResult
+    public func submitMessage() -> Task<Void, Never>? {
+        let trimmed = draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSending else {
+            return nil
+        }
+
+        draftInput = ""
+        partialTranscript = ""
+        errorBanner = nil
+
+        let historyMessages = turns
+            .filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { turn -> BridgeCognitiveChatMessage in
+                let role: BridgeCognitiveChatRole = (turn.role == .user) ? .user : .assistant
+                return BridgeCognitiveChatMessage(role: role, content: turn.content)
+            }
+
+        let userTurn = ChatConversationTurn(role: .user, content: trimmed)
+        let assistantTurnId = UUID()
+        let assistantPlaceholder = ChatConversationTurn(
+            id: assistantTurnId,
+            role: .assistant,
+            content: "",
+            isStreaming: true
+        )
+        turns.append(userTurn)
+        turns.append(assistantPlaceholder)
+        trimHistoryIfNeeded()
+
+        let requestId = UUID().uuidString.lowercased()
+        activeRequestId = requestId
+        sentenceChunker.reset()
+        onInterruptSpeech?()
+        phase = .thinking
+        onPhaseChanged(.thinking, nil)
+
+        var outboundMessages = historyMessages
+        outboundMessages.append(BridgeCognitiveChatMessage(role: .user, content: trimmed))
+
+        let request = BridgeCognitiveChatRequest(
+            messages: outboundMessages,
+            requestId: requestId,
+            sessionId: sessionId,
+            includeMemoryContext: true,
+            systemPrompt: systemPromptProvider()
+        )
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.consumeStream(request: request, requestId: requestId, assistantTurnId: assistantTurnId)
+        }
+        activeStreamTask = task
+        return task
+    }
+
+    /// Cooperatively cancels the active turn (if any) via task cancellation + backend cancel endpoint.
+    public func cancelActiveTurn(returnToListening: Bool = true) {
+        sentenceChunker.reset()
+        onInterruptSpeech?()
+        let requestId = activeRequestId
+        activeRequestId = nil
+        activeStreamTask?.cancel()
+        activeStreamTask = nil
+
+        if let index = turns.lastIndex(where: { $0.id == turns.last?.id && $0.isStreaming }) {
+            if turns[index].content.isEmpty {
+                turns.remove(at: index)
+            } else {
+                turns[index].isStreaming = false
+                turns[index].isCancelled = true
+            }
+            onTurnsChanged(turns)
+        }
+
+        if let requestId {
+            let cancel = cancelHandler
+            Task {
+                _ = try? await cancel(requestId)
+            }
+        }
+
+        let targetPhase: ChatConversationPhase = returnToListening ? .listening : .idle
+        if phase != targetPhase {
+            phase = targetPhase
+            onPhaseChanged(targetPhase, nil)
+        }
+    }
+
+    private func consumeStream(
+        request: BridgeCognitiveChatRequest,
+        requestId: String,
+        assistantTurnId: UUID
+    ) async {
+        defer {
+            if activeRequestId == requestId {
+                activeRequestId = nil
+                activeStreamTask = nil
+                finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
+                if phase != .idle {
+                    phase = .listening
+                    onPhaseChanged(.listening, nil)
+                }
+            }
+        }
+
+        do {
+            for try await event in streamHandler(request) {
+                if Task.isCancelled || activeRequestId != requestId {
+                    finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: true)
+                    return
+                }
+
+                switch event {
+                case .metadata(let metadataEvent):
+                    if let incomingCitations = metadataEvent.citations, !incomingCitations.isEmpty {
+                        attachCitations(incomingCitations, to: assistantTurnId)
+                    }
+                case .token(let tokenEvent):
+                    appendToken(tokenEvent.delta, to: assistantTurnId)
+                    for sentence in sentenceChunker.append(tokenEvent.delta) {
+                        onSpeakSentence?(sentence)
+                    }
+                    let intensity = Self.computeTalkIntensity(for: tokenEvent.delta)
+                    phase = .talking
+                    onPhaseChanged(.talking, intensity)
+                case .done(let doneEvent):
+                    if let doneCitations = doneEvent.citations, !doneCitations.isEmpty {
+                        attachCitations(doneCitations, to: assistantTurnId)
+                    }
+                    if let tailSentence = sentenceChunker.flushRemaining() {
+                        onSpeakSentence?(tailSentence)
+                    }
+                    finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
+                case .error(let err):
+                    sentenceChunker.reset()
+                    finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
+                    errorBanner = Self.sanitizedErrorMessage(err.userMessage ?? err.message)
+                }
+            }
+            if let tailSentence = sentenceChunker.flushRemaining() {
+                onSpeakSentence?(tailSentence)
+            }
+        } catch is CancellationError {
+            sentenceChunker.reset()
+            finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: true)
+        } catch {
+            sentenceChunker.reset()
+            if activeRequestId == requestId {
+                finalizeTurnStreamingState(assistantTurnId: assistantTurnId, cancelled: false)
+                errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            }
+        }
+    }
+
+    private func appendToken(_ delta: String, to turnId: UUID) {
+        guard !delta.isEmpty,
+              let index = turns.firstIndex(where: { $0.id == turnId }) else {
+            return
+        }
+        turns[index].content += delta
+    }
+
+    private func attachCitations(_ citations: [BridgeRagCitation], to turnId: UUID) {
+        guard !citations.isEmpty,
+              let index = turns.firstIndex(where: { $0.id == turnId }) else {
+            return
+        }
+        turns[index].citations = citations
+    }
+
+    private func finalizeTurnStreamingState(assistantTurnId: UUID, cancelled: Bool) {
+        guard let index = turns.firstIndex(where: { $0.id == assistantTurnId }) else {
+            return
+        }
+        if turns[index].content.isEmpty {
+            turns.remove(at: index)
+        } else {
+            turns[index].isStreaming = false
+            if cancelled {
+                turns[index].isCancelled = true
+            }
+        }
+        onTurnsChanged(turns)
+    }
+
+    private func trimHistoryIfNeeded() {
+        if turns.count > maxHistoryTurns {
+            turns.removeFirst(turns.count - maxHistoryTurns)
+        }
+    }
+
+    /// Maps an arriving token delta deterministically into a smooth talking intensity in `[0.38, 0.72]`.
+    public static func computeTalkIntensity(for delta: String) -> CGFloat {
+        let trimmed = delta.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return 0.42
+        }
+        let lengthScore = min(1.0, Double(trimmed.count) / 16.0)
+        let emphasisBoost = trimmed.contains(where: { "!?.:;".contains($0) }) ? 0.14 : 0.0
+        let normalized = 0.40 + (lengthScore * 0.22) + emphasisBoost
+        return CGFloat(min(0.72, max(0.38, normalized)))
+    }
+
+    /// Redacts secret-like substrings and caps error banner text for safe UI display.
+    public static func sanitizedErrorMessage(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return "Unable to complete response right now."
+        }
+        var sanitized = trimmed
+        let secretPatterns = [
+            "sk-[A-Za-z0-9_\\-]{8,}",
+            "AIza[A-Za-z0-9_\\-]{8,}",
+            "(?i)bearer\\s+[A-Za-z0-9._\\-]{8,}",
+            "(?i)(?:api[_\\-]?key|token|secret)\\s*[=:]\\s*[^\\s,;\"']+",
+        ]
+        for pattern in secretPatterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                let range = NSRange(sanitized.startIndex..<sanitized.endIndex, in: sanitized)
+                sanitized = regex.stringByReplacingMatches(in: sanitized, options: [], range: range, withTemplate: "[REDACTED]")
+            }
+        }
+        if sanitized.count > 180 {
+            let idx = sanitized.index(sanitized.startIndex, offsetBy: 180)
+            sanitized = String(sanitized[..<idx]) + "…"
+        }
+        return sanitized
+    }
+}

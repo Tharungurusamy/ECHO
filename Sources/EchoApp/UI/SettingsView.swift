@@ -1,4 +1,5 @@
 import AppKit
+import EchoPlatform
 import EchoPresence
 import SwiftUI
 import UniformTypeIdentifiers
@@ -156,6 +157,34 @@ public struct SettingsView: View {
                 ))
             }
 
+            Section("Adaptive Policy Routing (Beta)") {
+                Toggle("Shadow-Mode Bandit Logging", isOn: binding(
+                    get: { $0.isBehaviourShadowModeEnabled },
+                    set: { $0.isBehaviourShadowModeEnabled = $1 }
+                ))
+
+                Toggle("Enable Contextual Bandit Scoring (Opt-In)", isOn: binding(
+                    get: { $0.isAdaptiveBanditScoringEnabled },
+                    set: { $0.isAdaptiveBanditScoringEnabled = $1 }
+                ))
+
+                HStack {
+                    Text(
+                        viewModel.settings.isAdaptiveBanditScoringEnabled
+                            ? "Active Policy: Contextual Bandit (Guarded)"
+                            : "Active Policy: Supervised MLP (v0.1.0)"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Revert to Supervised MLP") {
+                        viewModel.revertToSupervisedMLPScoring()
+                    }
+                    .controlSize(.small)
+                    .disabled(!viewModel.settings.isAdaptiveBanditScoringEnabled)
+                }
+            }
+
             Section("Personality Identity") {
                 Picker("Personality Preset", selection: binding(
                     get: { $0.personalityPreset },
@@ -173,6 +202,12 @@ public struct SettingsView: View {
                     traitRow("Calmness", value: traits.calmness)
                     traitRow("Activity Tendency", value: traits.activityTendency)
                 }
+                .padding(.top, 4)
+
+                Button("Tune 8D Personality & Style…") {
+                    viewModel.openPersonalitySettings()
+                }
+                .controlSize(.small)
                 .padding(.top, 4)
             }
 
@@ -227,6 +262,144 @@ public struct SettingsView: View {
                         }
                         .controlSize(.small)
                         .disabled(!viewModel.previewState.isPreviewAvailable)
+                    }
+                }
+            }
+
+            Section("Cognitive LLM & Keychain") {
+                Picker(
+                    "Provider",
+                    selection: Binding(
+                        get: { viewModel.selectedLLMProvider },
+                        set: { viewModel.selectLLMProvider($0) }
+                    )
+                ) {
+                    ForEach(LLMProviderKind.allCases, id: \.self) { provider in
+                        Text(provider.displayName).tag(provider)
+                    }
+                }
+
+                Picker(
+                    "Default Model Tier",
+                    selection: Binding(
+                        get: { viewModel.selectedLLMDefaultTier },
+                        set: { viewModel.selectLLMDefaultTier($0) }
+                    )
+                ) {
+                    ForEach(LLMModelTier.allCases, id: \.self) { tier in
+                        Text(tier.displayName).tag(tier)
+                    }
+                }
+
+                TextField("Fast Model", text: binding(
+                    get: { $0.llmFastModel },
+                    set: { $0.llmFastModel = $1 }
+                ))
+
+                TextField("Reasoning Model", text: binding(
+                    get: { $0.llmReasoningModel },
+                    set: { $0.llmReasoningModel = $1 }
+                ))
+
+                HStack {
+                    Text("Credential Status")
+                    Spacer()
+                    if !viewModel.selectedLLMProvider.requiresAPIKey {
+                        Text("Local (No API key required)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let masked = viewModel.maskedAPIKeySummary {
+                        Text("Keychain (\(masked))")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.green)
+                    } else {
+                        Text("Not Configured")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                if viewModel.selectedLLMProvider.requiresAPIKey {
+                    HStack(spacing: 8) {
+                        SecureField(
+                            "Paste API Key (saved only to macOS Keychain)",
+                            text: Binding(
+                                get: { viewModel.apiKeyDraft },
+                                set: { viewModel.apiKeyDraft = $0 }
+                            )
+                        )
+                        Button("Save Key") {
+                            _ = viewModel.saveAPIKeyDraft()
+                        }
+                        .disabled(viewModel.apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        if viewModel.maskedAPIKeySummary != nil {
+                            Button("Remove", role: .destructive) {
+                                _ = viewModel.removeStoredAPIKey()
+                            }
+                        }
+                    }
+                }
+
+                if let banner = viewModel.cognitiveStatusBanner {
+                    Text(banner.message)
+                        .font(.caption)
+                        .foregroundStyle(banner.isError ? Color.orange : Color.green)
+                }
+            }
+
+            Section("Voice & Audio") {
+                Toggle(
+                    "Enable Voice Mode",
+                    isOn: Binding(
+                        get: { viewModel.settings.isVoiceEnabled },
+                        set: { value in viewModel.updateSettings { $0.isVoiceEnabled = value } }
+                    )
+                )
+
+                Toggle(
+                    "Mute Voice Output",
+                    isOn: Binding(
+                        get: { viewModel.settings.isVoiceMuted },
+                        set: { value in viewModel.updateSettings { $0.isVoiceMuted = value } }
+                    )
+                )
+                .disabled(!viewModel.settings.isVoiceEnabled)
+
+                Toggle(
+                    "Global Push-to-Talk Hotkey (⌥Space)",
+                    isOn: Binding(
+                        get: { viewModel.settings.pushToTalkShortcutEnabled },
+                        set: { value in viewModel.updateSettings { $0.pushToTalkShortcutEnabled = value } }
+                    )
+                )
+                .disabled(!viewModel.settings.isVoiceEnabled)
+
+                Picker(
+                    "Speech Voice",
+                    selection: Binding(
+                        get: { viewModel.settings.preferredVoiceIdentifier },
+                        set: { value in viewModel.updateSettings { $0.preferredVoiceIdentifier = value } }
+                    )
+                ) {
+                    ForEach(viewModel.availableVoices) { voice in
+                        Text(voice.name).tag(voice.id)
+                    }
+                }
+                .disabled(!viewModel.settings.isVoiceEnabled)
+            }
+            .onAppear {
+                viewModel.loadAvailableVoicesIfNeeded()
+            }
+
+            Section("Perception & Privacy") {
+                HStack {
+                    Text("Tiers enabled: \([viewModel.settings.isPerceptionTier0Enabled, viewModel.settings.isPerceptionTier1Enabled, viewModel.settings.isPerceptionTier2Enabled].filter { $0 }.count)/3 · All off by default")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Perception & TCC Access…") {
+                        viewModel.openPerceptionSettings()
                     }
                 }
             }

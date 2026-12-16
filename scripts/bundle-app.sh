@@ -25,6 +25,10 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$EXECUTABLE" "$MACOS_DIR/EchoApp"
 chmod +x "$MACOS_DIR/EchoApp"
 cp "$PLIST_SRC" "$CONTENTS_DIR/Info.plist"
+if [[ -d "$ROOT/Resources/Config" ]]; then
+    mkdir -p "$RESOURCES_DIR/Config"
+    cp -R "$ROOT/Resources/Config/." "$RESOURCES_DIR/Config/"
+fi
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 echo "Ad-hoc signing $APP_DIR..."

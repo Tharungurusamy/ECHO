@@ -1,4 +1,5 @@
 import CoreGraphics
+import EchoBehaviour
 import SpriteKit
 
 /// Builds reusable, smoothly eased SpriteKit actions operating on ECHO's modular character rig.
@@ -52,6 +53,8 @@ public enum CharacterAnimationActions {
 
         public static let resetNeutral = "echo.anim.reset_neutral"
 
+        public static let perceptionBadgePulse = "echo.anim.perception.badge_pulse"
+
         /// Complete set of action keys managed across the rig for deterministic teardown and pause safety.
         public static let allKeys: [String] = [
             breathingBodyLift,
@@ -91,7 +94,8 @@ public enum CharacterAnimationActions {
             expressiveTalkArmLoop,
             expressiveTalkCoalesce,
             expressiveTransition,
-            resetNeutral
+            resetNeutral,
+            perceptionBadgePulse
         ]
     }
 
@@ -155,10 +159,7 @@ public enum CharacterAnimationActions {
 
     /// Sanitizes externally provided talking intensity into deterministic `[0.0, 1.0]` bounds.
     public static func clampTalkIntensity(_ raw: CGFloat) -> CGFloat {
-        if raw.isNaN { return 0.0 }
-        if raw == .infinity { return 1.0 }
-        if raw == -.infinity { return 0.0 }
-        return min(max(raw, 0.0), 1.0)
+        BehaviourValueNormalizer.clampTalkIntensity(raw)
     }
 
     /// Quantizes continuous talking intensity into coarse persistent gesture bands.
@@ -1098,6 +1099,44 @@ public enum CharacterAnimationActions {
         character.torso.chestCore.run(.repeatForever(.sequence([brighten, soften])), withKey: ActionKey.expressiveListenCore)
     }
 
+    /// Modulates chest-core scale/alpha and subtle attentive head lean from live smoothed mic RMS (`[0, 1]`) without touching `.face` blinking (`PHASE-L L4`).
+    public static func applyListeningEnvelope(
+        on character: EchoCharacterNode,
+        clampedIntensity: CGFloat,
+        personalityIntensity: CGFloat = 1.0,
+        duration: TimeInterval
+    ) {
+        let safeIntensity = clampTalkIntensity(clampedIntensity)
+        let clampedPersonality = min(max(personalityIntensity.isFinite ? personalityIntensity : 1.0, 0.70), 1.30)
+        let modScale = 0.85 + ((clampedPersonality - 0.70) / 0.60) * 0.30
+        let effective = min(1.0, safeIntensity * modScale)
+
+        let targetCoreScale = 1.0 + 0.14 * effective
+        let targetCoreAlpha = min(1.0, 0.78 + 0.22 * effective)
+        let targetHeadTilt = (listenHeadTiltRadians + 0.045 * effective) * modScale
+
+        character.torso.chestCore.removeAction(forKey: ActionKey.expressiveListenCore)
+        character.headPivot.removeAction(forKey: ActionKey.expressiveListen)
+
+        if duration <= 0 {
+            character.torso.chestCore.setScale(targetCoreScale)
+            character.torso.chestCore.alpha = targetCoreAlpha
+            character.headPivot.zRotation = targetHeadTilt
+            return
+        }
+
+        let coreAction = SKAction.group([
+            .scale(to: targetCoreScale, duration: duration),
+            .fadeAlpha(to: targetCoreAlpha, duration: duration)
+        ])
+        coreAction.timingMode = .easeInEaseOut
+        character.torso.chestCore.run(coreAction, withKey: ActionKey.expressiveListenCore)
+
+        let headAction = SKAction.rotate(toAngle: targetHeadTilt, duration: duration, shortestUnitArc: true)
+        headAction.timingMode = .easeInEaseOut
+        character.headPivot.run(headAction, withKey: ActionKey.expressiveListen)
+    }
+
     /// Smoothly enters the contemplative thinking pose with outward-cleared arms, upward gaze, and muted mouth.
     public static func runEnterThinkTransition(
         on character: EchoCharacterNode,
@@ -1516,6 +1555,35 @@ public enum CharacterAnimationActions {
                 ]),
                 withKey: ActionKey.resetNeutral
             )
+        }
+    }
+
+    /// Shows or hides the visor perception indicator lens without interfering with posture or reactive channels.
+    public static func setPerceivingBadgeActive(_ active: Bool, on character: EchoCharacterNode) {
+        let badge = character.head.perceptionBadge
+        badge.removeAction(forKey: ActionKey.perceptionBadgePulse)
+        if active {
+            badge.isHidden = false
+            badge.alpha = 1.0
+            badge.setScale(1.0)
+            let pulseUp = SKAction.group([
+                .fadeAlpha(to: 1.0, duration: 0.45),
+                .scale(to: 1.18, duration: 0.45)
+            ])
+            pulseUp.timingMode = .easeInEaseOut
+            let pulseDown = SKAction.group([
+                .fadeAlpha(to: 0.62, duration: 0.45),
+                .scale(to: 0.94, duration: 0.45)
+            ])
+            pulseDown.timingMode = .easeInEaseOut
+            badge.run(
+                .repeatForever(.sequence([pulseUp, pulseDown])),
+                withKey: ActionKey.perceptionBadgePulse
+            )
+        } else {
+            badge.alpha = 0.0
+            badge.setScale(1.0)
+            badge.isHidden = true
         }
     }
 }

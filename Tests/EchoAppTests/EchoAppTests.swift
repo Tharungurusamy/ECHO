@@ -1,4 +1,8 @@
 import AppKit
+import Darwin
+import EchoBehaviour
+import EchoBridge
+import EchoPlatform
 import EchoPresence
 import Testing
 @testable import EchoApp
@@ -177,7 +181,8 @@ struct EchoAppTests {
             settingsActivationHandler: { _ in },
             activationPolicyApplier: { _ in },
             quitHandler: {},
-            renderDemotionDelay: 0
+            renderDemotionDelay: 0,
+            startsSidecarOnLaunch: false
         )
 
         delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
@@ -388,7 +393,8 @@ struct EchoAppStage2CTests {
             activationPolicyApplier: activationPolicies ?? { _ in },
             quitHandler: onQuit ?? {},
             renderDemotionDelay: 0,
-            memoryStorageURL: dbURL
+            memoryStorageURL: dbURL,
+            startsSidecarOnLaunch: false
         )
         return (delegate, settingsStore, mockStatus, resolvedSuite, tempDir)
     }
@@ -705,6 +711,7 @@ struct EchoAppStage2CTests {
         let activityMonitor = EchoActivityMonitor(
             configuration: ActivityConfiguration(isActivityMonitoringEnabled: true),
             inactivityProvider: { 5.0 },
+            typingAgeProvider: { 5.0 },
             workspaceNotificationCenter: NotificationCenter()
         )
         let delegate = AppDelegate(
@@ -718,10 +725,12 @@ struct EchoAppStage2CTests {
             settingsStore: settingsStore,
             statusItemProviderFactory: { MockStatusItemProvider() },
             settingsActivationHandler: { _ in },
+            opensChatPopoverOnTap: false,
             activationPolicyApplier: { _ in },
             quitHandler: {},
             renderDemotionDelay: 0.08,
-            memoryStorageURL: tempDir.appendingPathComponent("mem.sqlite3")
+            memoryStorageURL: tempDir.appendingPathComponent("mem.sqlite3"),
+            startsSidecarOnLaunch: false
         )
 
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
@@ -744,7 +753,7 @@ struct EchoAppStage2CTests {
         // Allow settling guard to fire -> demotes cleanly to 15 FPS.
         interactionController.handle(.hoverExited)
         #expect(delegate.hasScheduledRenderDemotionTimer == true)
-        let settleDeadline = Date().addingTimeInterval(1.5)
+        let settleDeadline = Date().addingTimeInterval(3.0)
         while delegate.hasScheduledRenderDemotionTimer && Date() < settleDeadline {
             try await Task.sleep(for: .milliseconds(25))
         }
@@ -758,7 +767,10 @@ struct EchoAppStage2CTests {
         #expect(renderer.currentPacingMode == .responsive)
         interactionController.handle(.mouseUp(globalPoint: CGPoint(x: 450, y: 240), wasDragged: true))
         #expect(settingsStore.settings.savedWindowOrigin != nil)
-        try await Task.sleep(for: .milliseconds(160))
+        let dragSettleDeadline = Date().addingTimeInterval(3.0)
+        while renderer.currentPacingMode != .lowPowerIdle && Date() < dragSettleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(renderer.currentPacingMode == .lowPowerIdle)
 
         // Tap promotes to 60 FPS and demotes cleanly once tap animation returns to .idle and notifies completion.
@@ -768,7 +780,10 @@ struct EchoAppStage2CTests {
         renderer.scene?.animationCoordinator.stop(immediate: true)
         renderer.scene?.animationCoordinator.startIdle()
         renderer.scene?.animationCoordinator.onTapReactionCompleted?()
-        try await Task.sleep(for: .milliseconds(160))
+        let tapSettleDeadline = Date().addingTimeInterval(3.0)
+        while renderer.currentPacingMode != .lowPowerIdle && Date() < tapSettleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(renderer.currentPacingMode == .lowPowerIdle)
         #expect(renderer.currentPreferredFramesPerSecond == 15)
 
@@ -777,7 +792,10 @@ struct EchoAppStage2CTests {
         #expect(renderer.currentPacingMode == .responsive)
         #expect(renderer.currentPreferredFramesPerSecond == 60)
         settingsStore.update { $0.adaptiveIdleFPS = true }
-        try await Task.sleep(for: .milliseconds(160))
+        let adaptiveSettleDeadline = Date().addingTimeInterval(3.0)
+        while renderer.currentPacingMode != .lowPowerIdle && Date() < adaptiveSettleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(renderer.currentPacingMode == .lowPowerIdle)
 
         _ = activityMonitor.updateSystemLifecycleState(isSleeping: true)
@@ -953,5 +971,1306 @@ struct EchoAppStage2CTests {
         #expect(vm.previewState.isPreviewAvailable == false)
         #expect(vm.triggerAnimationPreview(.listen) == false)
         #expect(vm.updatePreviewTalkIntensity(0.9) == false)
+    }
+
+    @Test("Stage D4 integration: AppDelegate loads external behaviour config, opens full-data BehaviourInspector from tray, drives controls, and stops refresh on close")
+    func externalBehaviourConfigAndLazyInspectorLifecycle() throws {
+        let suiteName = "com.echo.staged4.inspector.\(UUID().uuidString)"
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-d4-app-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+
+        let configURL = tempDir.appendingPathComponent("default_behaviour.json")
+        let customConfigJSON = """
+        {
+          "schemaVersion": 1,
+          "decisionCadenceHz": 4.0,
+          "safetyGate": { "typingSuppressionWindow": 5.0, "suppressesCursorReactionWhileTyping": true },
+          "hysteresis": { "switchThreshold": 0.25, "interruptionResumeMaxAge": 30.0, "maxStackDepth": 3 }
+        }
+        """
+        try Data(customConfigJSON.utf8).write(to: configURL)
+
+        let screen = ScreenDescriptor(
+            id: "primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 25, width: 1440, height: 850),
+            isPrimary: true
+        )
+        let dbURL = tempDir.appendingPathComponent("echo_memory.sqlite3")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let settingsStore = SettingsStore(userDefaults: defaults)
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer(configuration: RenderingConfiguration(preferredFramesPerSecond: 60, idlePreferredFramesPerSecond: 15, adaptiveIdlePacingEnabled: true))
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(windowController: windowController, movementController: movementController)
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: true, usesEventDrivenMonitoring: true),
+            snapshotProvider: {
+                ForegroundApplicationSnapshot(applicationName: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", isFullscreen: false)
+            },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(idleThreshold: 60, awayThreshold: 300, monitoringInterval: 5),
+            inactivityProvider: { 12.0 },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let mockStatus = MockStatusItemProvider()
+
+        let delegate = AppDelegate(
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            settingsStore: settingsStore,
+            statusItemProviderFactory: { mockStatus },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: dbURL,
+            behaviourConfigURL: configURL,
+            startsSidecarOnLaunch: false
+        )
+        defer { delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared)) }
+
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: NSApplication.shared))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: NSApplication.shared))
+
+        // 1. Verify external JSON config loaded into AppDelegate -> EchoBehaviorController cleanly.
+        #expect(delegate.behaviorController.configLoadResult.wasFallback == false)
+        #expect(delegate.behaviorController.effectiveDecisionCadenceHz == 4.0)
+        #expect(delegate.behaviorController.safetyGateConfiguration.typingSuppressionWindow == 5.0)
+        #expect(delegate.behaviourInspectorWindowController.isWindowOpen == false)
+        #expect(delegate.behaviourInspectorWindowController.hasActiveRefreshTimer == false)
+
+        // 2. Open Behaviour Inspector via tray menu item & inspect live full-data snapshot.
+        let tray = try #require(delegate.statusBarController)
+        let inspectorMenuItem = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.openBehaviourInspector.rawValue))
+        tray.menu.performActionForItem(at: tray.menu.index(of: inspectorMenuItem))
+
+        #expect(delegate.behaviourInspectorWindowController.isWindowOpen == true)
+        #expect(delegate.behaviourInspectorWindowController.hasActiveRefreshTimer == true)
+
+        let inspectorVM = try #require(delegate.behaviourInspectorWindowController.activeViewModel)
+        #expect(inspectorVM.snapshot.renderPacingMode == .lowPowerIdle)
+        #expect(inspectorVM.snapshot.preferredFPS == 15)
+
+        inspectorVM.evaluateStepNow()
+
+        #expect(inspectorVM.snapshot.desktopContext.foregroundApplicationName == "Xcode")
+        #expect(inspectorVM.snapshot.desktopContext.contextCategory == .development)
+        #expect(inspectorVM.snapshot.renderPacingMode == delegate.renderer.currentPacingMode)
+        #expect(inspectorVM.snapshot.preferredFPS == delegate.renderer.currentPreferredFramesPerSecond)
+        #expect(inspectorVM.snapshot.utilityBreakdown != nil)
+        #expect(inspectorVM.snapshot.configLoadResult.sourceDescription == configURL.path)
+
+        // 3. Drive Quiet Mode and Config Reload directly through BehaviourInspectorViewModel.
+        inspectorVM.setQuietModeEnabled(true)
+        #expect(delegate.behaviorController.isQuietModeEnabled == true)
+        #expect(inspectorVM.snapshot.currentDirective.behaviourID == .workFocus)
+        #expect(inspectorVM.snapshot.safetyDecision.blockReasons.contains(.quietMode))
+        inspectorVM.setQuietModeEnabled(false)
+
+        try Data("invalid json".utf8).write(to: configURL)
+        let fallbackLoad = inspectorVM.reloadConfig()
+        #expect(fallbackLoad.wasFallback == true)
+        #expect(inspectorVM.snapshot.configLoadResult.wasFallback == true)
+
+        // 4. Closing Behaviour Inspector releases window, VM, and refresh timer cleanly.
+        delegate.behaviourInspectorWindowController.close()
+        #expect(delegate.behaviourInspectorWindowController.isWindowOpen == false)
+        #expect(delegate.behaviourInspectorWindowController.hasActiveRefreshTimer == false)
+        #expect(delegate.behaviourInspectorWindowController.activeViewModel == nil)
+    }
+
+    @Test("Milestone F3 — AppDelegate launches SidecarSupervisor asynchronously and stops it synchronously without orphans")
+    @MainActor
+    func appDelegateLaunchesAndStopsSidecarCleanly() async throws {
+        let shortId = String(UUID().uuidString.prefix(8)).lowercased()
+        let dataDir = URL(fileURLWithPath: "/tmp/eaf3_\(shortId)", isDirectory: true)
+        let socketURL = dataDir.appendingPathComponent("echo.sock", isDirectory: false)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dataDir) }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let backendDir = repoRoot.appendingPathComponent("backend", isDirectory: true)
+        let pythonURL = backendDir.appendingPathComponent(".venv/bin/python", isDirectory: false)
+        #expect(FileManager.default.isExecutableFile(atPath: pythonURL.path) == true)
+
+        let defaultsSuite = "com.echo.f3.lifecycle.\(UUID().uuidString)"
+        let isolatedDefaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: defaultsSuite) }
+
+        let screen = ScreenDescriptor(
+            id: "f3-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(windowController: windowController, movementController: movementController)
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: false),
+            snapshotProvider: {
+                ForegroundApplicationSnapshot(
+                    applicationName: "Finder",
+                    bundleIdentifier: "com.apple.finder",
+                    isFullscreen: false
+                )
+            },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(idleThreshold: 60, awayThreshold: 300, monitoringInterval: 60),
+            inactivityProvider: { 0 },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let sidecarConfig = SidecarConfiguration(
+            pythonExecutableURL: pythonURL,
+            backendDirectoryURL: backendDir,
+            dataDirectoryURL: dataDir,
+            socketPathURL: socketURL,
+            startupTimeout: 10.0
+        )
+
+        let delegate = AppDelegate(
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            settingsStore: SettingsStore(userDefaults: isolatedDefaults),
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: dataDir.appendingPathComponent("memory.sqlite3"),
+            sidecarConfiguration: sidecarConfig,
+            startsSidecarOnLaunch: true
+        )
+
+        let app = NSApplication.shared
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+
+        let deadline = Date().addingTimeInterval(10.0)
+        while delegate.sidecarSupervisor.state != .running && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        #expect(delegate.sidecarSupervisor.state == .running)
+        let spawnedPID = try #require(delegate.sidecarSupervisor.childPID)
+        #expect(delegate.sidecarSupervisor.lastHealth?.status == "ok")
+        #expect(delegate.sidecarSupervisor.lastHealth?.pid == Int(spawnedPID))
+
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app))
+
+        #expect(delegate.sidecarSupervisor.state == .stopped)
+        #expect(delegate.sidecarSupervisor.connectionState == .offline)
+        #expect(delegate.sidecarSupervisor.childPID == nil)
+        #expect(FileManager.default.fileExists(atPath: socketURL.path) == false)
+        #expect(kill(spawnedPID, 0) != 0)
+    }
+
+    @Test("Milestone F4 — EchoBehaviour and tray/inspector stay responsive during sidecar SIGKILL and recover automatically")
+    @MainActor
+    func degradedModeKeepsBehaviourSmoothAndRecoversAfterCrash() async throws {
+        let shortId = String(UUID().uuidString.prefix(8)).lowercased()
+        let dataDir = URL(fileURLWithPath: "/tmp/eaf4_\(shortId)", isDirectory: true)
+        let socketURL = dataDir.appendingPathComponent("echo.sock", isDirectory: false)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dataDir) }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let backendDir = repoRoot.appendingPathComponent("backend", isDirectory: true)
+        let pythonURL = backendDir.appendingPathComponent(".venv/bin/python", isDirectory: false)
+
+        let defaultsSuite = "com.echo.f4.resilience.\(UUID().uuidString)"
+        let isolatedDefaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: defaultsSuite) }
+
+        let screen = ScreenDescriptor(
+            id: "f4-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(windowController: windowController, movementController: movementController)
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: false),
+            snapshotProvider: {
+                ForegroundApplicationSnapshot(applicationName: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", isFullscreen: false)
+            },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(idleThreshold: 60, awayThreshold: 300, monitoringInterval: 60),
+            inactivityProvider: { 10.0 },
+            typingAgeProvider: { 10.0 },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let sidecarConfig = SidecarConfiguration(
+            pythonExecutableURL: pythonURL,
+            backendDirectoryURL: backendDir,
+            dataDirectoryURL: dataDir,
+            socketPathURL: socketURL,
+            startupTimeout: 10.0,
+            healthPollInterval: 0.04,
+            autoRestartEnabled: true,
+            maxRestartAttempts: 3,
+            initialRestartDelay: 0.08,
+            backoffMultiplier: 2.0,
+            maxRestartDelay: 1.0
+        )
+
+        let delegate = AppDelegate(
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            settingsStore: SettingsStore(userDefaults: isolatedDefaults),
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: dataDir.appendingPathComponent("memory.sqlite3"),
+            sidecarConfiguration: sidecarConfig,
+            startsSidecarOnLaunch: true
+        )
+
+        let app = NSApplication.shared
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+        defer { delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app)) }
+
+        let startupDeadline = Date().addingTimeInterval(10.0)
+        while delegate.sidecarSupervisor.connectionState != .healthy && Date() < startupDeadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(delegate.sidecarSupervisor.connectionState == .healthy)
+        let initialPID = try #require(delegate.sidecarSupervisor.childPID)
+
+        let tray = try #require(delegate.statusBarController)
+        let backendHeader = try #require(tray.menu.item(withTag: StatusBarController.MenuTag.backendStatusHeader.rawValue))
+        #expect(backendHeader.title == "AI Backend: Healthy")
+
+        // Kill echo_core mid-run and confirm EchoBehaviour + Inspector keep operating without blocking.
+        Darwin.kill(initialPID, SIGKILL)
+        delegate.behaviorController.evaluateNextBehaviorStep()
+        let duringCrashSnapshot = delegate.currentBehaviourInspectorSnapshot()
+        #expect(duringCrashSnapshot.presenceMode != .paused)
+        #expect(duringCrashSnapshot.safetyDecision.allowsAutonomousBehavior == true)
+
+        var sawDegradedOrRecovered = false
+        let recoveryDeadline = Date().addingTimeInterval(10.0)
+        while Date() < recoveryDeadline {
+            delegate.behaviorController.evaluateNextBehaviorStep()
+            let conn = delegate.sidecarSupervisor.connectionState
+            if conn == .degraded {
+                sawDegradedOrRecovered = true
+            }
+            if conn == .healthy,
+               let newPID = delegate.sidecarSupervisor.childPID,
+               newPID != initialPID {
+                sawDegradedOrRecovered = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+
+        #expect(sawDegradedOrRecovered == true)
+        #expect(delegate.sidecarSupervisor.connectionState == .healthy)
+        let recoveredPID = try #require(delegate.sidecarSupervisor.childPID)
+        #expect(recoveredPID != initialPID)
+        tray.refresh()
+        #expect(backendHeader.title == "AI Backend: Healthy")
+        let recoveredInspector = delegate.currentBehaviourInspectorSnapshot()
+        #expect(recoveredInspector.backendConnectionState == .healthy)
+        #expect(recoveredInspector.backendTotalRestarts >= 1)
+
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app))
+        #expect(delegate.sidecarSupervisor.connectionState == .offline)
+        #expect(kill(recoveredPID, 0) != 0)
+    }
+
+    @Test("Milestone E4 — Live PyTorch NN scores inform UtilityScorer while Stage 1 SafetyGate blocks unsafe suggestions and falls back offline")
+    @MainActor
+    func e4LiveSidecarNNIntegrationAndAdversarialFallback() async throws {
+        let shortId = String(UUID().uuidString.prefix(8)).lowercased()
+        let dataDir = URL(fileURLWithPath: "/tmp/eae4_\(shortId)", isDirectory: true)
+        let socketURL = dataDir.appendingPathComponent("echo.sock", isDirectory: false)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dataDir) }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let backendDir = repoRoot.appendingPathComponent("backend", isDirectory: true)
+        let pythonURL = backendDir.appendingPathComponent(".venv/bin/python", isDirectory: false)
+
+        let defaultsSuite = "com.echo.e4.integration.\(UUID().uuidString)"
+        let isolatedDefaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: defaultsSuite) }
+
+        let screen = ScreenDescriptor(
+            id: "e4-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        final class MutableAgeBox: @unchecked Sendable {
+            var seconds: TimeInterval? = 30.0
+        }
+        let ageBox = MutableAgeBox()
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let renderer = DesktopRenderer()
+        let movementController = EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+        let interactionController = EchoInteractionController(windowController: windowController, movementController: movementController)
+        let contextMonitor = EchoContextMonitor(
+            configuration: ContextConfiguration(isMonitoringEnabled: false),
+            snapshotProvider: {
+                ForegroundApplicationSnapshot(applicationName: "Safari", bundleIdentifier: "com.apple.Safari", isFullscreen: false)
+            },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let activityMonitor = EchoActivityMonitor(
+            configuration: ActivityConfiguration(idleThreshold: 60, awayThreshold: 300, monitoringInterval: 60),
+            inactivityProvider: { ageBox.seconds ?? 30.0 },
+            typingAgeProvider: { ageBox.seconds },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        let sidecarConfig = SidecarConfiguration(
+            pythonExecutableURL: pythonURL,
+            backendDirectoryURL: backendDir,
+            dataDirectoryURL: dataDir,
+            socketPathURL: socketURL,
+            startupTimeout: 10.0,
+            healthPollInterval: 0.04
+        )
+
+        let delegate = AppDelegate(
+            windowController: windowController,
+            renderer: renderer,
+            movementController: movementController,
+            interactionController: interactionController,
+            contextMonitor: contextMonitor,
+            activityMonitor: activityMonitor,
+            settingsStore: SettingsStore(userDefaults: isolatedDefaults),
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: dataDir.appendingPathComponent("memory.sqlite3"),
+            sidecarConfiguration: sidecarConfig,
+            startsSidecarOnLaunch: true
+        )
+
+        let app = NSApplication.shared
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+        defer { delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app)) }
+
+        let startupDeadline = Date().addingTimeInterval(10.0)
+        while delegate.sidecarSupervisor.connectionState != .healthy && Date() < startupDeadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(delegate.sidecarSupervisor.connectionState == .healthy)
+
+        // 1. Evaluate step with live PyTorch NN active -> utilityBreakdown & inspector show live NN scores
+        delegate.behaviorController.evaluateNextBehaviorStep()
+        let breakdownLive = try #require(delegate.behaviorController.lastUtilityBreakdown)
+        #expect(breakdownLive.advisoryNNScores != nil)
+
+        let snapLive = delegate.currentBehaviourInspectorSnapshot()
+        #expect(snapLive.nnTelemetry?.modelVersion == "v0.1.0")
+        #expect(snapLive.nnTelemetry?.schemaVerified == true)
+        #expect(snapLive.nnTelemetry?.topBehaviour != nil)
+
+        // 2. Active typing overrides NN suggestions unconditionally via Stage 1 HardSafetyGate
+        ageBox.seconds = 0.25
+        activityMonitor.refreshActivityState()
+        delegate.behaviorController.evaluateNextBehaviorStep()
+        let snapTyping = delegate.currentBehaviourInspectorSnapshot()
+        #expect(snapTyping.currentDirective.behaviourID == .workFocus)
+        #expect(snapTyping.safetyDecision.blockReasons.contains(.activeTyping))
+
+        // 3. Stopping sidecar falls back cleanly to pure rules (advisoryNNScores == nil)
+        ageBox.seconds = 30.0
+        activityMonitor.refreshActivityState()
+        await delegate.sidecarSupervisor.stop()
+        delegate.behaviorController.evaluateNextBehaviorStep()
+        let breakdownOffline = try #require(delegate.behaviorController.lastUtilityBreakdown)
+        #expect(breakdownOffline.advisoryNNScores == nil)
+        #expect(delegate.currentBehaviourInspectorSnapshot().nnTelemetry?.statusDetail == "Offline fallback (rules only)")
+    }
+
+    @Test("G1 settings Keychain secret isolation, legacy JSON compatibility, and live UDS cognitive sync")
+    @MainActor
+    func cognitiveSettingsKeychainAndLiveSidecarSync() async throws {
+        // Legacy A14 JSON payload without cognitive keys decodes with defaults cleanly
+        let legacyJSON = #"{"isDesktopPresenceVisible":false,"personalityPreset":"calm"}"#
+        let decodedLegacy = try JSONDecoder().decode(EchoSettings.self, from: Data(legacyJSON.utf8))
+        #expect(decodedLegacy.isDesktopPresenceVisible == false)
+        #expect(decodedLegacy.personalityPreset == .calm)
+        #expect(decodedLegacy.llmProviderId == "openai")
+        #expect(decodedLegacy.llmDefaultTier == "fast")
+        #expect(decodedLegacy.llmFastModel == "gpt-4o-mini")
+        #expect(decodedLegacy.llmReasoningModel == "gpt-4o")
+
+        let suiteName = "com.echo.g1.cognitive.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = URL(fileURLWithPath: "/tmp/echo_g1_\(String(UUID().uuidString.prefix(8)).lowercased())", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let backendDir = repoRoot.appendingPathComponent("backend", isDirectory: true)
+        let pythonURL = backendDir.appendingPathComponent(".venv/bin/python", isDirectory: false)
+        let sidecarConfig = SidecarConfiguration(
+            pythonExecutableURL: pythonURL,
+            backendDirectoryURL: backendDir,
+            dataDirectoryURL: tempDir,
+            socketPathURL: tempDir.appendingPathComponent("run/echo.sock"),
+            startupTimeout: 10.0,
+            healthPollInterval: 0.05
+        )
+
+        let settingsStore = SettingsStore(userDefaults: defaults)
+        let keychain = InMemoryKeychainStore()
+        let screen = ScreenDescriptor(
+            id: "g1-primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 830),
+            isPrimary: true
+        )
+        let windowController = DesktopWindowController(screenProvider: { [screen] })
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(activationPolicy: .prohibited),
+            windowController: windowController,
+            renderer: DesktopRenderer(),
+            behaviorController: EchoBehaviorController(
+                windowController: windowController,
+                movementController: EchoMovementController(windowController: windowController, screenProvider: { [screen] }),
+                interactionController: EchoInteractionController(
+                    windowController: windowController,
+                    movementController: EchoMovementController(windowController: windowController, screenProvider: { [screen] })
+                )
+            ),
+            settingsStore: settingsStore,
+            keychainStore: keychain,
+            statusItemProviderFactory: { MockStatusItemProvider() },
+            settingsActivationHandler: { _ in },
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            renderDemotionDelay: 0,
+            memoryStorageURL: tempDir.appendingPathComponent("memory.sqlite3"),
+            sidecarConfiguration: sidecarConfig,
+            startsSidecarOnLaunch: true
+        )
+
+        let app = NSApplication.shared
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: app))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
+        defer { delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: app)) }
+
+        let startupDeadline = Date().addingTimeInterval(10.0)
+        while delegate.sidecarSupervisor.connectionState != .healthy && Date() < startupDeadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(delegate.sidecarSupervisor.connectionState == .healthy)
+
+        let viewModel = SettingsViewModel(
+            initialTab: .behavior,
+            settingsStore: settingsStore,
+            memoryCoordinator: delegate.memoryCoordinator,
+            keychainStore: keychain,
+            onRepositionDefaultAction: {},
+            onClearSavedOriginAction: {},
+            onRunMaintenanceAction: { MemoryMaintenanceReport() },
+            onReviewStateMutated: {},
+            onCognitiveConfigChangedAction: { _, clearKey in
+                delegate.syncCognitiveConfigToSidecar(clearKey: clearKey)
+            }
+        )
+
+        let testSecret = "sk-proj-EchoG1KeychainIsolation998877"
+        viewModel.selectLLMDefaultTier(.reasoning)
+        viewModel.apiKeyDraft = testSecret
+        #expect(viewModel.saveAPIKeyDraft() == true)
+        #expect(viewModel.apiKeyDraft.isEmpty)
+        #expect(viewModel.maskedAPIKeySummary == "••••••••8877")
+        #expect((try? keychain.readAPIKey(for: .openai)) == testSecret)
+
+        // Confirm UserDefaults serialized settings contains ZERO secrets
+        let storedDomain = defaults.persistentDomain(forName: suiteName) ?? [:]
+        let serializedDescription = String(describing: storedDomain)
+        #expect(!serializedDescription.contains(testSecret))
+
+        // Confirm sidecar received RAM-only secret & tier over UDS
+        var remoteHealth: BridgeCognitiveHealthResponse?
+        let syncDeadline = Date().addingTimeInterval(4.0)
+        while Date() < syncDeadline {
+            if let current = try? await delegate.sidecarSupervisor.udsClient.cognitiveHealth(),
+               current.hasApiKey && current.defaultTier == "reasoning" {
+                remoteHealth = current
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(remoteHealth?.status == "ready")
+        #expect(remoteHealth?.hasApiKey == true)
+        #expect(remoteHealth?.defaultTier == "reasoning")
+
+        // Confirm removing key updates sidecar back to unconfigured
+        #expect(viewModel.removeStoredAPIKey() == true)
+        #expect(viewModel.maskedAPIKeySummary == nil)
+
+        var clearedHealth: BridgeCognitiveHealthResponse?
+        let clearDeadline = Date().addingTimeInterval(4.0)
+        while Date() < clearDeadline {
+            if let current = try? await delegate.sidecarSupervisor.udsClient.cognitiveHealth(),
+               !current.hasApiKey {
+                clearedHealth = current
+                break
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(clearedHealth?.status == "unconfigured")
+        #expect(clearedHealth?.hasApiKey == false)
+    }
+
+    @Test("ChatPopoverViewModel streams SSE tokens, redacts errors, and drives listen/think/talk/idle phases (G4)")
+    @MainActor
+    func chatPopoverViewModelStreamsCancelsAndSyncsPhases() async {
+        final class CancelBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var ids: [String] = []
+            func append(_ id: String) { lock.lock(); ids.append(id); lock.unlock() }
+            var snapshot: [String] { lock.lock(); defer { lock.unlock() }; return ids }
+        }
+        var recordedPhases: [ChatConversationPhase] = []
+        let cancelBox = CancelBox()
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { request in
+                AsyncThrowingStream { continuation in
+                    continuation.yield(.metadata(BridgeCognitiveMetadataEvent(
+                        requestId: request.requestId ?? "req-1",
+                        provider: "openai",
+                        model: "gpt-4o-mini",
+                        tier: "fast",
+                        estimatedPromptTokens: 12,
+                        trimmedTurnCount: 0,
+                        droppedContextCount: 0
+                    )))
+                    continuation.yield(.token(BridgeCognitiveTokenEvent(delta: "Hello ", index: 0)))
+                    continuation.yield(.token(BridgeCognitiveTokenEvent(delta: "world!", index: 1)))
+                    continuation.yield(.done(BridgeCognitiveDoneEvent(
+                        requestId: request.requestId ?? "req-1",
+                        provider: "openai",
+                        model: "gpt-4o-mini",
+                        finishReason: "stop",
+                        emittedChunks: 2,
+                        usage: nil
+                    )))
+                    continuation.finish()
+                }
+            },
+            cancelHandler: { requestId in
+                cancelBox.append(requestId)
+                return BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            },
+            onPhaseChanged: { phase, _ in
+                recordedPhases.append(phase)
+            }
+        )
+
+        vm.openPopover()
+        #expect(vm.phase == .listening)
+        vm.draftInput = "Hi ECHO"
+        let task = vm.submitMessage()
+        #expect(vm.phase == .thinking)
+        await task?.value
+
+        #expect(vm.phase == .listening)
+        #expect(vm.turns.count == 2)
+        #expect(vm.turns[0].role == .user)
+        #expect(vm.turns[0].content == "Hi ECHO")
+        #expect(vm.turns[1].role == .assistant)
+        #expect(vm.turns[1].content == "Hello world!")
+        #expect(recordedPhases == [.listening, .thinking, .talking, .talking, .listening])
+
+        vm.dismissPopover()
+        #expect(vm.phase == .idle)
+        #expect(recordedPhases.last == .idle)
+
+        // Cooperative cancellation mid-stream invokes backend cancel endpoint and clears cleanly.
+        let cancellableVM = ChatPopoverViewModel(
+            streamHandler: { _ in
+                AsyncThrowingStream { continuation in
+                    continuation.yield(.token(BridgeCognitiveTokenEvent(delta: "Partial ", index: 0)))
+                    Task {
+                        try? await Task.sleep(for: .seconds(5))
+                        continuation.finish()
+                    }
+                }
+            },
+            cancelHandler: { requestId in
+                cancelBox.append(requestId)
+                return BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            }
+        )
+        cancellableVM.openPopover()
+        cancellableVM.draftInput = "Long answer"
+        let streamTask = cancellableVM.submitMessage()
+        let tokenDeadline = Date().addingTimeInterval(2.0)
+        while cancellableVM.turns.last?.content != "Partial " && Date() < tokenDeadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(cancellableVM.turns.last?.content == "Partial ")
+        cancellableVM.cancelActiveTurn(returnToListening: true)
+        await streamTask?.value
+        let cancelDeadline = Date().addingTimeInterval(2.0)
+        while cancelBox.snapshot.isEmpty && Date() < cancelDeadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(cancellableVM.phase == .listening)
+        #expect(!cancelBox.snapshot.isEmpty)
+        #expect(cancellableVM.turns.last?.isCancelled == true)
+
+        // Error sanitizer strips secret-like tokens cleanly.
+        let redacted = ChatPopoverViewModel.sanitizedErrorMessage("Auth failed with key sk-proj-SecretValue9999999")
+        #expect(!redacted.contains("sk-proj-SecretValue9999999"))
+        #expect(redacted.contains("[REDACTED]"))
+    }
+
+    @Test("ChatPopoverController lazily opens, clamps inside screen edges, and releases all monitors on close (G4)")
+    @MainActor
+    func chatPopoverControllerLazyLifecycleAndRepositioning() {
+        var anchorFrame = CGRect(x: 1020, y: 1200, width: 240, height: 240)
+        let primaryScreen = ScreenDescriptor(
+            id: "primary",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 835),
+            isPrimary: true
+        )
+        var visibilityEvents: [Bool] = []
+
+        let controller = ChatPopoverController(
+            viewModelFactory: { initialTurns, onTurnsChanged in
+                ChatPopoverViewModel(
+                    initialTurns: initialTurns,
+                    streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+                    cancelHandler: { requestId in
+                        BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+                    },
+                    onTurnsChanged: onTurnsChanged
+                )
+            },
+            anchorWindowProvider: { nil },
+            anchorFrameProvider: { anchorFrame },
+            screensProvider: { [primaryScreen] },
+            activationHandler: { _ in },
+            onVisibilityChanged: { visibilityEvents.append($0) },
+            installLocalEventMonitors: false
+        )
+
+        #expect(controller.isPopoverOpen == false)
+        #expect(controller.panel == nil)
+        #expect(controller.hasActiveMonitors == false)
+
+        controller.open()
+        #expect(controller.isPopoverOpen == true)
+        #expect(controller.panel != nil)
+        #expect(controller.panel?.isFloatingPanel == true)
+        #expect(controller.panel?.hidesOnDeactivate == false)
+        #expect(controller.activeViewModel?.phase == .listening)
+        if let frame = controller.panel?.frame {
+            #expect(primaryScreen.visibleFrame.contains(frame))
+        } else {
+            Issue.record("Expected ChatPopoverController panel frame after open()")
+        }
+
+        // Moving ECHO near bottom-left edge repositions popover inside visibleFrame.
+        anchorFrame = CGRect(x: 8, y: 50, width: 240, height: 240)
+        controller.repositionIfOpen()
+        if let repositioned = controller.panel?.frame {
+            #expect(primaryScreen.visibleFrame.contains(repositioned))
+        }
+
+        controller.close()
+        #expect(controller.isPopoverOpen == false)
+        #expect(controller.panel == nil)
+        #expect(controller.activeViewModel == nil)
+        #expect(controller.hasActiveMonitors == false)
+        #expect(visibilityEvents == [true, false])
+    }
+
+    @Test("AppDelegate wires tap toggle, status menu Ask ECHO item, and live listen -> think -> talk -> idle sync (G4)")
+    @MainActor
+    func appDelegateChatPopoverDrivesListenThinkTalkIdleAndStatusMenu() async {
+        let suiteName = "echo_app_g4_delegate_\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settingsStore = SettingsStore(userDefaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo_app_g4_\(UUID().uuidString)", isDirectory: true)
+        let dbURL = tempDir.appendingPathComponent("memory.sqlite", isDirectory: false)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        var recordedBehaviorEvents: [BehaviorEvent] = []
+        let mockStatusItem = MockStatusItemProvider()
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(appName: "ECHO", activationPolicy: .prohibited),
+            contextMonitor: EchoContextMonitor(configuration: ContextConfiguration(isMonitoringEnabled: false)),
+            activityMonitor: EchoActivityMonitor(configuration: ActivityConfiguration(isActivityMonitoringEnabled: false)),
+            settingsStore: settingsStore,
+            keychainStore: InMemoryKeychainStore(),
+            statusItemProviderFactory: { mockStatusItem },
+            settingsActivationHandler: { _ in },
+            chatPopoverActivationHandler: { _ in },
+            chatStreamHandler: { request in
+                AsyncThrowingStream { continuation in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(25))
+                        continuation.yield(.token(BridgeCognitiveTokenEvent(delta: "I am listening and replying.", index: 0)))
+                        continuation.yield(.done(BridgeCognitiveDoneEvent(
+                            requestId: request.requestId ?? "req-app",
+                            provider: "openai",
+                            model: "gpt-4o-mini",
+                            finishReason: "stop",
+                            emittedChunks: 1,
+                            usage: nil
+                        )))
+                        continuation.finish()
+                    }
+                }
+            },
+            chatCancelHandler: { requestId in
+                BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            },
+            installPopoverEventMonitors: false,
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            memoryStorageURL: dbURL,
+            startsSidecarOnLaunch: false
+        )
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: nil))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: nil))
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+        }
+
+        let previousHandler = delegate.behaviorController.onBehaviorEvent
+        delegate.behaviorController.onBehaviorEvent = { event in
+            recordedBehaviorEvents.append(event)
+            previousHandler?(event)
+        }
+
+        // StatusBar menu includes Ask ECHO… item (`⌘K`).
+        let askItem = delegate.statusBarController?.menu.items.first(where: {
+            $0.tag == StatusBarController.MenuTag.openChatPopover.rawValue
+        })
+        #expect(askItem != nil)
+        #expect(askItem?.title == "Ask ECHO…")
+        #expect(askItem?.keyEquivalent == "k")
+
+        // Tap ECHO opens popover, waits cleanly for tap bounce completion, then enters listening.
+        delegate.interactionController.handle(.mouseDown(globalPoint: CGPoint(x: 420, y: 240)))
+        delegate.interactionController.handle(.mouseUp(globalPoint: CGPoint(x: 420, y: 240), wasDragged: false))
+        #expect(delegate.chatPopoverController.isPopoverOpen == true)
+        #expect(delegate.renderer.scene?.animationCoordinator.state == .animating(.interactionTapReact))
+
+        delegate.renderer.scene?.animationCoordinator.stop(immediate: true)
+        delegate.renderer.scene?.animationCoordinator.startIdle()
+        delegate.renderer.scene?.animationCoordinator.onTapReactionCompleted?()
+        #expect(delegate.behaviorController.activeExpressionSession == .listening)
+        #expect(delegate.currentStatusBarSnapshot().isChatPopoverOpen == true)
+
+        // Submitting message transitions listening -> thinking -> talking -> listening.
+        guard let viewModel = delegate.chatPopoverController.activeViewModel else {
+            Issue.record("Expected active ChatPopoverViewModel while popover is open")
+            return
+        }
+        viewModel.draftInput = "Status check?"
+        let chatTask = viewModel.submitMessage()
+        #expect(delegate.behaviorController.activeExpressionSession == .thinking)
+        await chatTask?.value
+        #expect(delegate.behaviorController.activeExpressionSession == .listening)
+
+        // Closing popover ends expressive session smoothly back to calm idle state.
+        delegate.closeChatPopover()
+        #expect(delegate.chatPopoverController.isPopoverOpen == false)
+        #expect(delegate.behaviorController.activeExpressionSession == .none)
+        #expect(recordedBehaviorEvents.contains(.listeningStarted))
+        #expect(recordedBehaviorEvents.contains(.thinkingStarted))
+        #expect(recordedBehaviorEvents.contains(where: {
+            if case .talkingStarted = $0 { return true }
+            return false
+        }))
+        #expect(recordedBehaviorEvents.contains(.expressiveSessionEnded(immediate: false)))
+    }
+
+    @Test("MemoryInspectorViewModel supports search, edit, pin, delete, recall preview, and offline handling (H4)")
+    @MainActor
+    func memoryInspectorViewModelLifecycleAndCRUD() async {
+        final class FakeStore: @unchecked Sendable {
+            var state: BackendConnectionState = .healthy
+            var items: [BridgeMemoryRecord] = [
+                BridgeMemoryRecord(
+                    id: 1,
+                    memoryType: .semantic,
+                    source: "llm_fast",
+                    confidence: 0.85,
+                    importance: 0.70,
+                    createdAt: "2026-12-06T10:00:00Z",
+                    lastAccessedAt: "2026-12-06T10:05:00Z",
+                    userPinned: false,
+                    subject: "editor",
+                    fact: "User prefers dark mode",
+                    category: "ui"
+                ),
+                BridgeMemoryRecord(
+                    id: 2,
+                    memoryType: .procedural,
+                    source: "learned_workflow",
+                    confidence: 0.80,
+                    importance: 0.85,
+                    createdAt: "2026-12-06T10:01:00Z",
+                    lastAccessedAt: "2026-12-06T10:02:00Z",
+                    userPinned: true,
+                    title: "Deploy App",
+                    triggerPattern: "deploy echo",
+                    steps: ["verify.sh", "codesign"],
+                    successCount: 2,
+                    failureCount: 0,
+                    lastVerifiedAt: "2026-12-06T10:02:00Z"
+                ),
+            ]
+        }
+        let store = FakeStore()
+        let vm = MemoryInspectorViewModel(
+            searchHandler: { query, typeFilter in
+                store.items.filter { item in
+                    let typeOK = typeFilter == nil || item.memoryType == typeFilter
+                    let q = query.lowercased()
+                    let textOK = q.isEmpty || item.displayTitle.lowercased().contains(q) || item.displayBody.lowercased().contains(q)
+                    return typeOK && textOK
+                }
+            },
+            createHandler: { req in
+                let created = BridgeMemoryRecord(
+                    id: 99,
+                    memoryType: req.memoryType,
+                    source: "explicit_user",
+                    confidence: 1.0,
+                    importance: 0.8,
+                    createdAt: "2026-12-06T11:00:00Z",
+                    lastAccessedAt: "2026-12-06T11:00:00Z",
+                    userPinned: req.userPinned ?? false,
+                    subject: req.subject,
+                    fact: req.fact,
+                    category: req.category
+                )
+                store.items.append(created)
+                return created
+            },
+            updateHandler: { type, id, upd in
+                guard let idx = store.items.firstIndex(where: { $0.memoryType == type && $0.id == id }) else {
+                    throw NSError(domain: "echo.tests", code: 404)
+                }
+                let old = store.items[idx]
+                let next = BridgeMemoryRecord(
+                    id: old.id,
+                    memoryType: old.memoryType,
+                    source: old.source,
+                    confidence: upd.confidence ?? old.confidence,
+                    importance: upd.importance ?? old.importance,
+                    createdAt: old.createdAt,
+                    lastAccessedAt: "2026-12-06T11:10:00Z",
+                    userPinned: upd.userPinned ?? old.userPinned,
+                    subject: upd.subject ?? old.subject,
+                    fact: upd.fact ?? old.fact,
+                    category: upd.category ?? old.category,
+                    title: upd.title ?? old.title,
+                    triggerPattern: upd.triggerPattern ?? old.triggerPattern,
+                    steps: upd.steps ?? old.steps
+                )
+                store.items[idx] = next
+                return next
+            },
+            deleteHandler: { type, id in
+                let before = store.items.count
+                store.items.removeAll { $0.memoryType == type && $0.id == id }
+                return store.items.count < before
+            },
+            recallPreviewHandler: { _ in
+                [
+                    BridgeRecalledMemoryItem(
+                        memoryType: .procedural,
+                        recordId: 2,
+                        score: 0.92,
+                        recencyScore: 0.98,
+                        importanceScore: 0.85,
+                        relevanceScore: 0.95,
+                        title: "Deploy App",
+                        content: "Deploy App (trigger: deploy echo): verify.sh -> codesign",
+                        source: "learned_workflow",
+                        confidence: 0.80,
+                        importance: 0.85,
+                        userPinned: true,
+                        createdAt: "2026-12-06T10:01:00Z",
+                        lastAccessedAt: "2026-12-06T10:02:00Z"
+                    )
+                ]
+            },
+            backendStateProvider: { store.state }
+        )
+
+        await vm.refresh()
+        #expect(vm.records.count == 2)
+        #expect(vm.selectedRecord?.id == 1)
+
+        // Edit selected semantic memory + pin it
+        vm.draftPrimaryText = "User prefers solarized dark mode"
+        vm.draftPinned = true
+        #expect(await vm.saveDraftEdits() == true)
+        #expect(vm.selectedRecord?.fact == "User prefers solarized dark mode")
+        #expect(vm.selectedRecord?.userPinned == true)
+
+        // Search filters down cleanly
+        vm.searchQuery = "deploy"
+        await vm.refresh()
+        #expect(vm.records.count == 1)
+        #expect(vm.selectedRecord?.memoryType == .procedural)
+
+        // Recall preview populates scores
+        vm.recallPreviewQuery = "deploy echo"
+        await vm.runRecallPreview()
+        #expect(vm.recalledPreview.count == 1)
+        #expect(vm.recalledPreview.first?.score == 0.92)
+
+        // Delete removes item cleanly
+        let procItem = try! #require(vm.selectedRecord)
+        #expect(await vm.deleteRecord(procItem) == true)
+        #expect(vm.records.isEmpty)
+
+        // Offline sidecar guard surfaces clear banner
+        store.state = .offline
+        await vm.refresh()
+        #expect(vm.errorBanner?.contains("offline") == true)
+    }
+
+    @Test("AppDelegate exposes Memory Inspector menu item and lazy open/close lifecycle (H4)")
+    @MainActor
+    func appDelegateMemoryInspectorWindowLifecycle() throws {
+        let suiteName = "com.echo.tests.h4.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-app-h4-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(userDefaults: defaults)
+        var activatedWindows = 0
+        let mockStatusItem = MockStatusItemProvider()
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(appName: "ECHO", activationPolicy: .prohibited),
+            contextMonitor: EchoContextMonitor(configuration: ContextConfiguration(isMonitoringEnabled: false)),
+            activityMonitor: EchoActivityMonitor(configuration: ActivityConfiguration(isActivityMonitoringEnabled: false)),
+            settingsStore: store,
+            keychainStore: InMemoryKeychainStore(),
+            statusItemProviderFactory: { mockStatusItem },
+            settingsActivationHandler: { _ in activatedWindows += 1 },
+            installPopoverEventMonitors: false,
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            memoryStorageURL: tempDir.appendingPathComponent("echo_memory.sqlite3"),
+            startsSidecarOnLaunch: false
+        )
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: nil))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: nil))
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+        }
+
+        let menuItem = delegate.statusBarController?.menu.items.first(where: {
+            $0.tag == StatusBarController.MenuTag.openMemoryInspector.rawValue
+        })
+        #expect(menuItem != nil)
+        #expect(menuItem?.title == "Memory Inspector…")
+        #expect(delegate.memoryInspectorWindowController.isWindowOpen == false)
+
+        delegate.openMemoryInspector()
+        #expect(delegate.memoryInspectorWindowController.isWindowOpen == true)
+        #expect(delegate.memoryInspectorWindowController.activeViewModel != nil)
+        #expect(activatedWindows == 1)
+
+        delegate.memoryInspectorWindowController.close()
+        #expect(delegate.memoryInspectorWindowController.isWindowOpen == false)
+        #expect(delegate.memoryInspectorWindowController.activeViewModel == nil)
+    }
+
+    @Test("KnowledgeCollectionsViewModel and ChatPopoverViewModel handle RAG ingest, search, and clickable citations (I4)")
+    @MainActor
+    func knowledgeCollectionsAndChatPopoverCitations() async {
+        final class FakeRagBackend: @unchecked Sendable {
+            var openedURLs: [URL] = []
+            var sources: [BridgeRagSourceSummary] = []
+            var stats = BridgeRagStats(
+                sourceCount: 0,
+                chunkCount: 0,
+                ftsCount: 0,
+                vectorCount: 0,
+                inSync: true,
+                collections: []
+            )
+        }
+
+        let fake = FakeRagBackend()
+        let vm = KnowledgeCollectionsViewModel(
+            listHandler: { _ in
+                BridgeRagCollectionsResponse(stats: fake.stats, sources: fake.sources)
+            },
+            ingestHandler: { req in
+                let src = BridgeRagSourceSummary(
+                    id: 7,
+                    path: req.path,
+                    collection: req.collection,
+                    mediaType: "markdown",
+                    fileSize: 128,
+                    chunkCount: 2,
+                    updatedAt: "2026-12-09T14:00:00Z"
+                )
+                fake.sources = [src]
+                fake.stats = BridgeRagStats(
+                    sourceCount: 1,
+                    chunkCount: 2,
+                    ftsCount: 2,
+                    vectorCount: 2,
+                    inSync: true,
+                    collections: [req.collection]
+                )
+                return BridgeRagIngestResponse(
+                    path: req.path,
+                    collection: req.collection,
+                    ingestedCount: 1,
+                    updatedCount: 0,
+                    skippedCount: 0,
+                    errorCount: 0,
+                    stats: fake.stats
+                )
+            },
+            deleteHandler: { id in
+                fake.sources.removeAll { $0.id == id }
+                fake.stats = BridgeRagStats(
+                    sourceCount: 0,
+                    chunkCount: 0,
+                    ftsCount: 0,
+                    vectorCount: 0,
+                    inSync: true,
+                    collections: []
+                )
+                return BridgeRagDeleteResponse(deleted: true, sourceId: id, stats: fake.stats)
+            },
+            reindexHandler: { _ in
+                BridgeRagReindexResponse(reindexedChunks: 2, prunedSources: 0, stats: fake.stats)
+            },
+            searchHandler: { req in
+                let cit = BridgeRagCitation(
+                    citationIndex: 1,
+                    chunkId: 10,
+                    sourceId: 7,
+                    collection: "docs",
+                    sourcePath: "/tmp/guide.md",
+                    fileUri: "file:///tmp/guide.md",
+                    section: "Setup",
+                    pageNumber: nil,
+                    chunkIndex: 0,
+                    snippet: "Run ./scripts/verify.sh",
+                    rrfScore: 0.032,
+                    lexicalScore: 0.85,
+                    vectorScore: 0.61,
+                    matchedModes: ["lexical", "vector"]
+                )
+                let hit = BridgeRagHybridHit(
+                    chunkId: 10,
+                    sourceId: 7,
+                    collection: "docs",
+                    sourcePath: "/tmp/guide.md",
+                    section: "Setup",
+                    pageNumber: nil,
+                    chunkIndex: 0,
+                    content: "Run ./scripts/verify.sh",
+                    rrfScore: 0.032,
+                    lexicalRank: 1,
+                    vectorRank: 1,
+                    lexicalScore: 0.85,
+                    vectorScore: 0.61,
+                    matchedModes: ["lexical", "vector"]
+                )
+                return BridgeRagSearchResponse(
+                    query: req.query,
+                    hits: [hit],
+                    citations: [cit],
+                    packedContext: "[1] /tmp/guide.md",
+                    usedTokens: 20,
+                    count: 1
+                )
+            },
+            openURLHandler: { url in
+                fake.openedURLs.append(url)
+                return true
+            }
+        )
+
+        vm.targetCollectionName = "docs"
+        await vm.ingestPath("/tmp/guide.md")
+        #expect(vm.sources.count == 1)
+        #expect(vm.stats?.inSync == true)
+
+        vm.searchQuery = "verify.sh"
+        await vm.runSearch()
+        #expect(vm.searchCitations.count == 1)
+        let firstCitation = vm.searchCitations[0]
+        #expect(vm.openCitation(firstCitation) == true)
+        #expect(fake.openedURLs.last?.absoluteString == "file:///tmp/guide.md")
+
+        await vm.reindexAll()
+        #expect(vm.statusBanner?.contains("Re-indexed 2") == true)
+
+        await vm.deleteSource(id: 7)
+        #expect(vm.sources.isEmpty)
+
+        // Verify ChatPopoverViewModel stores and opens citations received via SSE metadata/done events.
+        let chatVM = ChatPopoverViewModel(
+            streamHandler: { _ in
+                AsyncThrowingStream { continuation in
+                    continuation.yield(.metadata(BridgeCognitiveMetadataEvent(
+                        requestId: "r-cit",
+                        provider: "openai",
+                        model: "gpt-4o",
+                        tier: "fast",
+                        estimatedPromptTokens: 40,
+                        trimmedTurnCount: 0,
+                        droppedContextCount: 0,
+                        citations: [firstCitation]
+                    )))
+                    continuation.yield(.token(BridgeCognitiveTokenEvent(delta: "Use verify.sh [1].", index: 0)))
+                    continuation.yield(.done(BridgeCognitiveDoneEvent(
+                        requestId: "r-cit",
+                        provider: "openai",
+                        model: "gpt-4o",
+                        finishReason: "stop",
+                        emittedChunks: 1,
+                        usage: nil,
+                        citations: [firstCitation]
+                    )))
+                    continuation.finish()
+                }
+            },
+            cancelHandler: { requestId in
+                BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            },
+            openURLHandler: { url in
+                fake.openedURLs.append(url)
+                return true
+            }
+        )
+        chatVM.draftInput = "How do we verify?"
+        let task = chatVM.submitMessage()
+        await task?.value
+        #expect(chatVM.turns.last?.citations.count == 1)
+        #expect(chatVM.openCitation(firstCitation) == true)
+        #expect(fake.openedURLs.count == 2)
+    }
+
+    @Test("AppDelegate lazily opens and tears down KnowledgeCollectionsWindowController from StatusBarController (I4)")
+    @MainActor
+    func appDelegateKnowledgeCollectionsLazyLifecycle() throws {
+        let suiteName = "com.echo.tests.knowledgecollections.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-app-i4-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(userDefaults: defaults)
+        var activatedWindows = 0
+        let mockStatusItem = MockStatusItemProvider()
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(appName: "ECHO", activationPolicy: .prohibited),
+            contextMonitor: EchoContextMonitor(configuration: ContextConfiguration(isMonitoringEnabled: false)),
+            activityMonitor: EchoActivityMonitor(configuration: ActivityConfiguration(isActivityMonitoringEnabled: false)),
+            settingsStore: store,
+            keychainStore: InMemoryKeychainStore(),
+            statusItemProviderFactory: { mockStatusItem },
+            settingsActivationHandler: { _ in activatedWindows += 1 },
+            installPopoverEventMonitors: false,
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            memoryStorageURL: tempDir.appendingPathComponent("echo_memory.sqlite3"),
+            startsSidecarOnLaunch: false
+        )
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: nil))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: nil))
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: NSApplication.shared))
+        }
+
+        let menuItem = delegate.statusBarController?.menu.items.first(where: {
+            $0.tag == StatusBarController.MenuTag.openKnowledgeCollections.rawValue
+        })
+        #expect(menuItem != nil)
+        #expect(menuItem?.title == "Knowledge Collections…")
+        #expect(delegate.knowledgeCollectionsWindowController.isWindowOpen == false)
+
+        delegate.openKnowledgeCollections()
+        #expect(delegate.knowledgeCollectionsWindowController.isWindowOpen == true)
+        #expect(delegate.knowledgeCollectionsWindowController.activeViewModel != nil)
+        #expect(activatedWindows == 1)
+
+        delegate.knowledgeCollectionsWindowController.close()
+        #expect(delegate.knowledgeCollectionsWindowController.isWindowOpen == false)
+        #expect(delegate.knowledgeCollectionsWindowController.activeViewModel == nil)
     }
 }

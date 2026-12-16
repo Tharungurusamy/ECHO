@@ -26,6 +26,12 @@
     <false/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>ECHO uses the microphone only when you press the mic button or push-to-talk hotkey for voice interaction. Audio stays in volatile memory and is never written to disk.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>ECHO uses single-shot local Screen Recording only when you explicitly request visual screen help. Screen content is never recorded continuously or read inside password, banking, or private browsing apps.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>ECHO uses on-device speech recognition to transcribe your spoken prompt into text inside the conversation popover.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

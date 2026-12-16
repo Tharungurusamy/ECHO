@@ -61,6 +61,21 @@ public struct EchoSettings: Codable, Sendable, Equatable {
     public var allowsAutomaticMemoryProcessing: Bool
     public var personalityPreset: PersonalityPreset
     public var savedWindowOrigin: CodableWindowOrigin?
+    public var llmProviderId: String
+    public var llmDefaultTier: String
+    public var llmFastModel: String
+    public var llmReasoningModel: String
+    public var isVoiceEnabled: Bool
+    public var isVoiceMuted: Bool
+    public var preferredVoiceIdentifier: String
+    public var pushToTalkShortcutEnabled: Bool
+    public var isPerceptionTier0Enabled: Bool
+    public var isPerceptionTier1Enabled: Bool
+    public var isPerceptionTier2Enabled: Bool
+    public var isPerceptionMultimodalConsentEnabled: Bool
+    public var perceptionCustomDenylistBundleIDs: [String]
+    public var isAdaptiveBanditScoringEnabled: Bool
+    public var isBehaviourShadowModeEnabled: Bool
 
     public init(
         isDesktopPresenceVisible: Bool = true,
@@ -73,7 +88,22 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         isActivityMonitoringEnabled: Bool = true,
         allowsAutomaticMemoryProcessing: Bool = true,
         personalityPreset: PersonalityPreset = .balanced,
-        savedWindowOrigin: CodableWindowOrigin? = nil
+        savedWindowOrigin: CodableWindowOrigin? = nil,
+        llmProviderId: String = "openai",
+        llmDefaultTier: String = "fast",
+        llmFastModel: String = "gpt-4o-mini",
+        llmReasoningModel: String = "gpt-4o",
+        isVoiceEnabled: Bool = true,
+        isVoiceMuted: Bool = false,
+        preferredVoiceIdentifier: String = "",
+        pushToTalkShortcutEnabled: Bool = true,
+        isPerceptionTier0Enabled: Bool = false,
+        isPerceptionTier1Enabled: Bool = false,
+        isPerceptionTier2Enabled: Bool = false,
+        isPerceptionMultimodalConsentEnabled: Bool = false,
+        perceptionCustomDenylistBundleIDs: [String] = [],
+        isAdaptiveBanditScoringEnabled: Bool = false,
+        isBehaviourShadowModeEnabled: Bool = false
     ) {
         self.isDesktopPresenceVisible = isDesktopPresenceVisible
         self.isAutonomousBehaviorEnabled = isAutonomousBehaviorEnabled
@@ -86,6 +116,42 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.allowsAutomaticMemoryProcessing = allowsAutomaticMemoryProcessing
         self.personalityPreset = personalityPreset
         self.savedWindowOrigin = savedWindowOrigin
+        self.llmProviderId = Self.normalizeToken(llmProviderId, fallback: "openai")
+        self.llmDefaultTier = Self.normalizeTier(llmDefaultTier)
+        self.llmFastModel = Self.normalizeToken(llmFastModel, fallback: "gpt-4o-mini")
+        self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "gpt-4o")
+        self.isVoiceEnabled = isVoiceEnabled
+        self.isVoiceMuted = isVoiceMuted
+        self.preferredVoiceIdentifier = preferredVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.pushToTalkShortcutEnabled = pushToTalkShortcutEnabled
+        self.isPerceptionTier0Enabled = isPerceptionTier0Enabled
+        self.isPerceptionTier1Enabled = isPerceptionTier1Enabled
+        self.isPerceptionTier2Enabled = isPerceptionTier2Enabled
+        self.isPerceptionMultimodalConsentEnabled = isPerceptionMultimodalConsentEnabled
+        self.perceptionCustomDenylistBundleIDs = Self.normalizeBundleIDList(perceptionCustomDenylistBundleIDs)
+        self.isAdaptiveBanditScoringEnabled = isAdaptiveBanditScoringEnabled
+        self.isBehaviourShadowModeEnabled = isBehaviourShadowModeEnabled
+    }
+
+    private static func normalizeBundleIDList(_ rawIDs: [String]) -> [String] {
+        var seen: Set<String> = []
+        var normalized: [String] = []
+        for raw in rawIDs {
+            let token = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !token.isEmpty, seen.insert(token).inserted else { continue }
+            normalized.append(token)
+        }
+        return normalized
+    }
+
+    private static func normalizeToken(_ raw: String, fallback: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+
+    private static func normalizeTier(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return (trimmed == "fast" || trimmed == "reasoning") ? trimmed : "fast"
     }
 
     /// Returns a copy with all numeric bounds sanitized after external mutation.
@@ -101,7 +167,22 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             isActivityMonitoringEnabled: isActivityMonitoringEnabled,
             allowsAutomaticMemoryProcessing: allowsAutomaticMemoryProcessing,
             personalityPreset: personalityPreset,
-            savedWindowOrigin: savedWindowOrigin
+            savedWindowOrigin: savedWindowOrigin,
+            llmProviderId: llmProviderId,
+            llmDefaultTier: llmDefaultTier,
+            llmFastModel: llmFastModel,
+            llmReasoningModel: llmReasoningModel,
+            isVoiceEnabled: isVoiceEnabled,
+            isVoiceMuted: isVoiceMuted,
+            preferredVoiceIdentifier: preferredVoiceIdentifier,
+            pushToTalkShortcutEnabled: pushToTalkShortcutEnabled,
+            isPerceptionTier0Enabled: isPerceptionTier0Enabled,
+            isPerceptionTier1Enabled: isPerceptionTier1Enabled,
+            isPerceptionTier2Enabled: isPerceptionTier2Enabled,
+            isPerceptionMultimodalConsentEnabled: isPerceptionMultimodalConsentEnabled,
+            perceptionCustomDenylistBundleIDs: perceptionCustomDenylistBundleIDs,
+            isAdaptiveBanditScoringEnabled: isAdaptiveBanditScoringEnabled,
+            isBehaviourShadowModeEnabled: isBehaviourShadowModeEnabled
         )
     }
 
@@ -129,7 +210,37 @@ public struct EchoSettings: Codable, Sendable, Equatable {
                 ?? defaults.allowsAutomaticMemoryProcessing,
             personalityPreset: try container.decodeIfPresent(PersonalityPreset.self, forKey: .personalityPreset)
                 ?? defaults.personalityPreset,
-            savedWindowOrigin: try container.decodeIfPresent(CodableWindowOrigin.self, forKey: .savedWindowOrigin)
+            savedWindowOrigin: try container.decodeIfPresent(CodableWindowOrigin.self, forKey: .savedWindowOrigin),
+            llmProviderId: try container.decodeIfPresent(String.self, forKey: .llmProviderId)
+                ?? defaults.llmProviderId,
+            llmDefaultTier: try container.decodeIfPresent(String.self, forKey: .llmDefaultTier)
+                ?? defaults.llmDefaultTier,
+            llmFastModel: try container.decodeIfPresent(String.self, forKey: .llmFastModel)
+                ?? defaults.llmFastModel,
+            llmReasoningModel: try container.decodeIfPresent(String.self, forKey: .llmReasoningModel)
+                ?? defaults.llmReasoningModel,
+            isVoiceEnabled: try container.decodeIfPresent(Bool.self, forKey: .isVoiceEnabled)
+                ?? defaults.isVoiceEnabled,
+            isVoiceMuted: try container.decodeIfPresent(Bool.self, forKey: .isVoiceMuted)
+                ?? defaults.isVoiceMuted,
+            preferredVoiceIdentifier: try container.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier)
+                ?? defaults.preferredVoiceIdentifier,
+            pushToTalkShortcutEnabled: try container.decodeIfPresent(Bool.self, forKey: .pushToTalkShortcutEnabled)
+                ?? defaults.pushToTalkShortcutEnabled,
+            isPerceptionTier0Enabled: try container.decodeIfPresent(Bool.self, forKey: .isPerceptionTier0Enabled)
+                ?? defaults.isPerceptionTier0Enabled,
+            isPerceptionTier1Enabled: try container.decodeIfPresent(Bool.self, forKey: .isPerceptionTier1Enabled)
+                ?? defaults.isPerceptionTier1Enabled,
+            isPerceptionTier2Enabled: try container.decodeIfPresent(Bool.self, forKey: .isPerceptionTier2Enabled)
+                ?? defaults.isPerceptionTier2Enabled,
+            isPerceptionMultimodalConsentEnabled: try container.decodeIfPresent(Bool.self, forKey: .isPerceptionMultimodalConsentEnabled)
+                ?? defaults.isPerceptionMultimodalConsentEnabled,
+            perceptionCustomDenylistBundleIDs: try container.decodeIfPresent([String].self, forKey: .perceptionCustomDenylistBundleIDs)
+                ?? defaults.perceptionCustomDenylistBundleIDs,
+            isAdaptiveBanditScoringEnabled: try container.decodeIfPresent(Bool.self, forKey: .isAdaptiveBanditScoringEnabled)
+                ?? defaults.isAdaptiveBanditScoringEnabled,
+            isBehaviourShadowModeEnabled: try container.decodeIfPresent(Bool.self, forKey: .isBehaviourShadowModeEnabled)
+                ?? defaults.isBehaviourShadowModeEnabled
         )
     }
 
@@ -145,5 +256,20 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         case allowsAutomaticMemoryProcessing
         case personalityPreset
         case savedWindowOrigin
+        case llmProviderId
+        case llmDefaultTier
+        case llmFastModel
+        case llmReasoningModel
+        case isVoiceEnabled
+        case isVoiceMuted
+        case preferredVoiceIdentifier
+        case pushToTalkShortcutEnabled
+        case isPerceptionTier0Enabled
+        case isPerceptionTier1Enabled
+        case isPerceptionTier2Enabled
+        case isPerceptionMultimodalConsentEnabled
+        case perceptionCustomDenylistBundleIDs
+        case isAdaptiveBanditScoringEnabled
+        case isBehaviourShadowModeEnabled
     }
 }

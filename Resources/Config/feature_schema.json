@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "schema_hash": "a5e7f0fee17fa787e9e158d08cafe7fd153a39ccc09ae02caa263c1a0ddfeebf",
+  "behaviour_classes": [
+    "idle",
+    "look_around",
+    "wander",
+    "sit",
+    "sleep",
+    "greet",
+    "listen",
+    "think",
+    "talk",
+    "work_focus"
+  ],
+  "features": [
+    {
+      "index": 0,
+      "name": "internal_energy",
+      "group": "internal_state",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 1,
+      "name": "internal_engagement",
+      "group": "internal_state",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 2,
+      "name": "internal_curiosity",
+      "group": "internal_state",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 3,
+      "name": "typing_recency_norm",
+      "group": "activity",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 4,
+      "name": "away_duration_norm",
+      "group": "activity",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 5,
+      "name": "wander_multiplier_norm",
+      "group": "policy",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 6,
+      "name": "idle_multiplier_norm",
+      "group": "policy",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 7,
+      "name": "ambient_multiplier_norm",
+      "group": "policy",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 8,
+      "name": "hour_sin",
+      "group": "time",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 9,
+      "name": "hour_cos",
+      "group": "time",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 10,
+      "name": "is_fullscreen",
+      "group": "context",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 11,
+      "name": "is_quiet_mode",
+      "group": "policy",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 12,
+      "name": "is_autonomous_movement_enabled",
+      "group": "policy",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 13,
+      "name": "allows_wandering_by_policy",
+      "group": "policy",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 14,
+      "name": "allows_ambient_cues_by_policy",
+      "group": "policy",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 15,
+      "name": "ctx_unknown",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 16,
+      "name": "ctx_development",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 17,
+      "name": "ctx_communication",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 18,
+      "name": "ctx_browser",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 19,
+      "name": "ctx_creative",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 20,
+      "name": "ctx_productivity",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 21,
+      "name": "ctx_media",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 22,
+      "name": "ctx_other",
+      "group": "context_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 23,
+      "name": "act_active",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 24,
+      "name": "act_idle",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 25,
+      "name": "act_away",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 26,
+      "name": "act_locked",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 27,
+      "name": "act_sleeping",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 28,
+      "name": "act_unknown",
+      "group": "activity_onehot",
+      "kind": "onehot",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 29,
+      "name": "is_typing_suppressed",
+      "group": "safety",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 30,
+      "name": "is_late_night",
+      "group": "time",
+      "kind": "binary",
+      "min_value": 0.0,
+      "max_value": 1.0
+    },
+    {
+      "index": 31,
+      "name": "interaction_recency_norm",
+      "group": "interaction",
+      "kind": "continuous",
+      "min_value": 0.0,
+      "max_value": 1.0
+    }
+  ]
+}

@@ -1,6 +1,20 @@
+import AppKit
+import AVFoundation
+import EchoPlatform
 import EchoPresence
 import Foundation
 import Observation
+
+/// Voice choice surfaced in the Settings Behavior tab (`PHASE-L L4`).
+public struct VoiceSelectionOption: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
 
 /// Narrow three-tab navigation for the Settings window matching Stage 1 & Stage 2C scope.
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
@@ -76,6 +90,7 @@ public final class SettingsViewModel {
     public var selectedTab: SettingsTab
     public var settings: EchoSettings
     public var previewTalkIntensity: Double = 0.65
+    public var apiKeyDraft: String = ""
 
     public private(set) var storeStatus: MemoryStoreStatus
     public private(set) var activeMemoryCount: Int = 0
@@ -86,10 +101,17 @@ public final class SettingsViewModel {
     public private(set) var lastMaintenanceReport: MemoryMaintenanceReport?
     public private(set) var lastMaintenanceAt: Date?
     public private(set) var previewState: AnimationPreviewStateSnapshot
+    public private(set) var maskedAPIKeySummary: String?
+    public private(set) var availableVoices: [VoiceSelectionOption] = [VoiceSelectionOption(id: "", name: "System Default")]
+    private var hasLoadedAvailableVoices = false
+    private static let cachedSystemVoicesLock = NSLock()
+    private static nonisolated(unsafe) var cachedSystemVoices: [VoiceSelectionOption]?
     public var operationBanner: MemoryOperationBanner?
+    public var cognitiveStatusBanner: MemoryOperationBanner?
 
     private let settingsStore: SettingsStore
     private let memoryCoordinator: MemoryCoordinator
+    private let keychainStore: any KeychainStoring
     private let onRepositionDefaultAction: () -> Void
     private let onClearSavedOriginAction: () -> Void
     private let onRunMaintenanceAction: () throws -> MemoryMaintenanceReport
@@ -97,23 +119,33 @@ public final class SettingsViewModel {
     private let previewStateProvider: () -> AnimationPreviewStateSnapshot
     private let onTriggerPreviewAction: (AnimationPreviewPreset, CGFloat?) -> Bool
     private let onUpdatePreviewTalkIntensityAction: (CGFloat) -> Bool
+    private let onCognitiveConfigChangedAction: (EchoSettings, Bool) -> Void
+    private let onOpenPersonalitySettingsAction: () -> Void
+    private let onOpenPerceptionSettingsAction: () -> Void
+    private let voiceOptionsProvider: () -> [VoiceSelectionOption]
 
     public init(
         initialTab: SettingsTab = .presence,
         settingsStore: SettingsStore,
         memoryCoordinator: MemoryCoordinator,
+        keychainStore: any KeychainStoring = InMemoryKeychainStore(),
         onRepositionDefaultAction: @escaping () -> Void,
         onClearSavedOriginAction: @escaping () -> Void,
         onRunMaintenanceAction: @escaping () throws -> MemoryMaintenanceReport,
         onReviewStateMutated: @escaping () -> Void,
         previewStateProvider: @escaping () -> AnimationPreviewStateSnapshot = { AnimationPreviewStateSnapshot() },
         onTriggerPreviewAction: @escaping (AnimationPreviewPreset, CGFloat?) -> Bool = { _, _ in false },
-        onUpdatePreviewTalkIntensityAction: @escaping (CGFloat) -> Bool = { _ in false }
+        onUpdatePreviewTalkIntensityAction: @escaping (CGFloat) -> Bool = { _ in false },
+        onCognitiveConfigChangedAction: @escaping (EchoSettings, Bool) -> Void = { _, _ in },
+        onOpenPersonalitySettingsAction: @escaping () -> Void = {},
+        onOpenPerceptionSettingsAction: @escaping () -> Void = {},
+        voiceOptionsProvider: (() -> [VoiceSelectionOption])? = nil
     ) {
         self.selectedTab = initialTab
         self.settingsStore = settingsStore
         self.settings = settingsStore.settings
         self.memoryCoordinator = memoryCoordinator
+        self.keychainStore = keychainStore
         self.storeStatus = memoryCoordinator.storeStatus
         self.reviewDiagnostics = MemoryReviewDiagnostics(
             pendingCount: 0,
@@ -129,6 +161,15 @@ public final class SettingsViewModel {
         self.previewStateProvider = previewStateProvider
         self.onTriggerPreviewAction = onTriggerPreviewAction
         self.onUpdatePreviewTalkIntensityAction = onUpdatePreviewTalkIntensityAction
+        self.onCognitiveConfigChangedAction = onCognitiveConfigChangedAction
+        self.onOpenPersonalitySettingsAction = onOpenPersonalitySettingsAction
+        self.onOpenPerceptionSettingsAction = onOpenPerceptionSettingsAction
+        self.voiceOptionsProvider = voiceOptionsProvider ?? {
+            if NSApp.activationPolicy() == .prohibited {
+                return [VoiceSelectionOption(id: "", name: "System Default")]
+            }
+            return SettingsViewModel.loadAvailableVoices()
+        }
         self.previewState = previewStateProvider()
         refreshAllState()
     }
@@ -137,6 +178,93 @@ public final class SettingsViewModel {
         settings = settingsStore.settings
         refreshMemoryState()
         refreshExpressionPreviewState()
+        refreshCognitiveKeychainState()
+    }
+
+    public func refreshCognitiveKeychainState() {
+        maskedAPIKeySummary = keychainStore.maskedSummary(for: selectedLLMProvider)
+    }
+
+    public var selectedLLMProvider: LLMProviderKind {
+        LLMProviderKind(rawValue: settings.llmProviderId) ?? .openai
+    }
+
+    public var selectedLLMDefaultTier: LLMModelTier {
+        LLMModelTier(rawValue: settings.llmDefaultTier) ?? .fast
+    }
+
+    public func selectLLMProvider(_ provider: LLMProviderKind) {
+        let previous = selectedLLMProvider
+        updateSettings {
+            $0.llmProviderId = provider.rawValue
+            if previous != provider {
+                if $0.llmFastModel == previous.defaultFastModel {
+                    $0.llmFastModel = provider.defaultFastModel
+                }
+                if $0.llmReasoningModel == previous.defaultReasoningModel {
+                    $0.llmReasoningModel = provider.defaultReasoningModel
+                }
+            }
+        }
+        refreshCognitiveKeychainState()
+        onCognitiveConfigChangedAction(settings, false)
+    }
+
+    public func selectLLMDefaultTier(_ tier: LLMModelTier) {
+        updateSettings {
+            $0.llmDefaultTier = tier.rawValue
+        }
+        onCognitiveConfigChangedAction(settings, false)
+    }
+
+    @discardableResult
+    public func saveAPIKeyDraft() -> Bool {
+        let provider = selectedLLMProvider
+        guard provider.requiresAPIKey else {
+            apiKeyDraft = ""
+            cognitiveStatusBanner = MemoryOperationBanner(
+                message: "\(provider.displayName) runs locally and does not require a Keychain API key."
+            )
+            return false
+        }
+        do {
+            try keychainStore.saveAPIKey(apiKeyDraft, for: provider)
+            apiKeyDraft = ""
+            refreshCognitiveKeychainState()
+            let maskLabel = maskedAPIKeySummary ?? "saved"
+            cognitiveStatusBanner = MemoryOperationBanner(
+                message: "Saved \(provider.displayName) key to macOS Keychain (\(maskLabel))."
+            )
+            onCognitiveConfigChangedAction(settings, false)
+            return true
+        } catch {
+            cognitiveStatusBanner = MemoryOperationBanner(
+                message: "Keychain save failed: \(error.localizedDescription)",
+                isError: true
+            )
+            return false
+        }
+    }
+
+    @discardableResult
+    public func removeStoredAPIKey() -> Bool {
+        let provider = selectedLLMProvider
+        do {
+            try keychainStore.deleteAPIKey(for: provider)
+            apiKeyDraft = ""
+            refreshCognitiveKeychainState()
+            cognitiveStatusBanner = MemoryOperationBanner(
+                message: "Removed \(provider.displayName) key from macOS Keychain."
+            )
+            onCognitiveConfigChangedAction(settings, true)
+            return true
+        } catch {
+            cognitiveStatusBanner = MemoryOperationBanner(
+                message: "Keychain removal failed: \(error.localizedDescription)",
+                isError: true
+            )
+            return false
+        }
     }
 
     public func refreshExpressionPreviewState() {
@@ -190,6 +318,48 @@ public final class SettingsViewModel {
     public func resetSettingsToDefaults() {
         settingsStore.resetToDefaults()
         settings = settingsStore.settings
+    }
+
+    public func openPersonalitySettings() {
+        onOpenPersonalitySettingsAction()
+    }
+
+    public func openPerceptionSettings() {
+        onOpenPerceptionSettingsAction()
+    }
+
+    public func revertToSupervisedMLPScoring() {
+        updateSettings { $0.isAdaptiveBanditScoringEnabled = false }
+    }
+
+    public func loadAvailableVoicesIfNeeded() {
+        guard !hasLoadedAvailableVoices else { return }
+        hasLoadedAvailableVoices = true
+        availableVoices = voiceOptionsProvider()
+    }
+
+    private static func loadAvailableVoices() -> [VoiceSelectionOption] {
+        cachedSystemVoicesLock.lock()
+        if let cached = cachedSystemVoices {
+            cachedSystemVoicesLock.unlock()
+            return cached
+        }
+        cachedSystemVoicesLock.unlock()
+
+        var seenIDs: Set<String> = [""]
+        var options: [VoiceSelectionOption] = [VoiceSelectionOption(id: "", name: "System Default")]
+        let systemVoices = AVSpeechSynthesisVoice.speechVoices().sorted { lhs, rhs in
+            lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+        for voice in systemVoices {
+            guard !voice.identifier.isEmpty, seenIDs.insert(voice.identifier).inserted else { continue }
+            options.append(VoiceSelectionOption(id: voice.identifier, name: "\(voice.name) (\(voice.language))"))
+        }
+
+        cachedSystemVoicesLock.lock()
+        cachedSystemVoices = options
+        cachedSystemVoicesLock.unlock()
+        return options
     }
 
     // MARK: - Expressive Animation Preview Controls (B5.4)

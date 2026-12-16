@@ -43,12 +43,14 @@ public struct ActivityConfiguration: Sendable, Equatable {
 public struct ActivitySnapshot: Sendable, Equatable {
     public let activityState: ActivityState
     public let inactivityDuration: TimeInterval?
+    public let typingInactivityDuration: TimeInterval?
     public let lastStateTransitionTimestamp: Date?
     public let isActivityAvailable: Bool
 
     public static let unavailable = ActivitySnapshot(
         activityState: .unknown,
         inactivityDuration: nil,
+        typingInactivityDuration: nil,
         lastStateTransitionTimestamp: nil,
         isActivityAvailable: false
     )
@@ -56,6 +58,7 @@ public struct ActivitySnapshot: Sendable, Equatable {
     public init(
         activityState: ActivityState,
         inactivityDuration: TimeInterval?,
+        typingInactivityDuration: TimeInterval? = nil,
         lastStateTransitionTimestamp: Date?,
         isActivityAvailable: Bool
     ) {
@@ -64,6 +67,11 @@ public struct ActivitySnapshot: Sendable, Equatable {
             self.inactivityDuration = max(0.0, duration)
         } else {
             self.inactivityDuration = nil
+        }
+        if let typingDuration = typingInactivityDuration, typingDuration.isFinite {
+            self.typingInactivityDuration = max(0.0, typingDuration)
+        } else {
+            self.typingInactivityDuration = nil
         }
         self.lastStateTransitionTimestamp = lastStateTransitionTimestamp
         self.isActivityAvailable = isActivityAvailable

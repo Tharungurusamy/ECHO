@@ -1,4 +1,5 @@
 import AppKit
+import EchoBridge
 import EchoPresence
 
 /// Abstraction over `NSStatusItem` allowing `StatusBarController` menu and state logic
@@ -69,6 +70,11 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
     public let activePosture: BehaviorPostureDirective
     public let activeExpressionSession: BehaviorExpressionSessionState
     public let isGreetingActive: Bool
+    public let backendConnectionState: BackendConnectionState
+    public let backendRestartAttempts: Int
+    public let isBackendCircuitBreakerOpen: Bool
+    public let isChatPopoverOpen: Bool
+    public let isPerceivingActive: Bool
 
     public init(
         presenceMode: PresenceMode,
@@ -79,7 +85,12 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
         isReviewQueueAtCapacity: Bool,
         activePosture: BehaviorPostureDirective = .neutral,
         activeExpressionSession: BehaviorExpressionSessionState = .none,
-        isGreetingActive: Bool = false
+        isGreetingActive: Bool = false,
+        backendConnectionState: BackendConnectionState = .offline,
+        backendRestartAttempts: Int = 0,
+        isBackendCircuitBreakerOpen: Bool = false,
+        isChatPopoverOpen: Bool = false,
+        isPerceivingActive: Bool = false
     ) {
         self.presenceMode = presenceMode
         self.isWindowVisible = isWindowVisible
@@ -90,6 +101,11 @@ public struct StatusBarStateSnapshot: Equatable, Sendable {
         self.activePosture = activePosture
         self.activeExpressionSession = activeExpressionSession
         self.isGreetingActive = isGreetingActive
+        self.backendConnectionState = backendConnectionState
+        self.backendRestartAttempts = backendRestartAttempts
+        self.isBackendCircuitBreakerOpen = isBackendCircuitBreakerOpen
+        self.isChatPopoverOpen = isChatPopoverOpen
+        self.isPerceivingActive = isPerceivingActive
     }
 }
 
@@ -111,6 +127,16 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         case openMemoryReview = 111
         case quit = 112
         case previewAnimationSubmenu = 113
+        case openBehaviourInspector = 114
+        case backendStatusHeader = 115
+        case reconnectBackend = 116
+        case openChatPopover = 117
+        case openMemoryInspector = 118
+        case openKnowledgeCollections = 119
+        case openLearningHistory = 120
+        case openPersonalitySettings = 121
+        case toggleVoiceMute = 122
+        case openPerceptionSettings = 123
     }
 
     public struct Handlers {
@@ -124,8 +150,17 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         public let onToggleActivityMonitoring: () -> Void
         public let onToggleAutomaticMemory: () -> Void
         public let onToggleMenuBarOnly: () -> Void
+        public let onToggleVoiceMute: () -> Void
         public let onOpenSettings: () -> Void
         public let onOpenMemoryReview: () -> Void
+        public let onOpenMemoryInspector: () -> Void
+        public let onOpenKnowledgeCollections: () -> Void
+        public let onOpenLearningHistory: () -> Void
+        public let onOpenPersonalitySettings: () -> Void
+        public let onOpenPerceptionSettings: () -> Void
+        public let onOpenBehaviourInspector: () -> Void
+        public let onReconnectBackend: () -> Void
+        public let onOpenChatPopover: () -> Void
         public let onQuit: () -> Void
 
         public init(
@@ -139,8 +174,17 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
             onToggleActivityMonitoring: @escaping () -> Void,
             onToggleAutomaticMemory: @escaping () -> Void,
             onToggleMenuBarOnly: @escaping () -> Void,
+            onToggleVoiceMute: @escaping () -> Void = {},
             onOpenSettings: @escaping () -> Void,
             onOpenMemoryReview: @escaping () -> Void,
+            onOpenMemoryInspector: @escaping () -> Void = {},
+            onOpenKnowledgeCollections: @escaping () -> Void = {},
+            onOpenLearningHistory: @escaping () -> Void = {},
+            onOpenPersonalitySettings: @escaping () -> Void = {},
+            onOpenPerceptionSettings: @escaping () -> Void = {},
+            onOpenBehaviourInspector: @escaping () -> Void = {},
+            onReconnectBackend: @escaping () -> Void = {},
+            onOpenChatPopover: @escaping () -> Void = {},
             onQuit: @escaping () -> Void
         ) {
             self.stateProvider = stateProvider
@@ -153,8 +197,17 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
             self.onToggleActivityMonitoring = onToggleActivityMonitoring
             self.onToggleAutomaticMemory = onToggleAutomaticMemory
             self.onToggleMenuBarOnly = onToggleMenuBarOnly
+            self.onToggleVoiceMute = onToggleVoiceMute
             self.onOpenSettings = onOpenSettings
             self.onOpenMemoryReview = onOpenMemoryReview
+            self.onOpenMemoryInspector = onOpenMemoryInspector
+            self.onOpenKnowledgeCollections = onOpenKnowledgeCollections
+            self.onOpenLearningHistory = onOpenLearningHistory
+            self.onOpenPersonalitySettings = onOpenPersonalitySettings
+            self.onOpenPerceptionSettings = onOpenPerceptionSettings
+            self.onOpenBehaviourInspector = onOpenBehaviourInspector
+            self.onReconnectBackend = onReconnectBackend
+            self.onOpenChatPopover = onOpenChatPopover
             self.onQuit = onQuit
         }
     }
@@ -166,11 +219,15 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
 
     private var statusHeaderItem: NSMenuItem!
     private var storeHealthItem: NSMenuItem!
+    private var backendStatusItem: NSMenuItem!
+    private var reconnectBackendItem: NSMenuItem!
+    private var openChatItem: NSMenuItem!
     private var toggleVisibilityItem: NSMenuItem!
     private var toggleAutonomousItem: NSMenuItem!
     private var toggleActivityItem: NSMenuItem!
     private var toggleMemoryCaptureItem: NSMenuItem!
     private var toggleMenuBarOnlyItem: NSMenuItem!
+    private var toggleVoiceMuteItem: NSMenuItem!
     private var openReviewItem: NSMenuItem!
     private var presetItems: [PersonalityPreset: NSMenuItem] = [:]
     private var windowLevelItems: [DesktopWindowLevel: NSMenuItem] = [:]
@@ -201,7 +258,21 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         let snapshot = handlers.stateProvider()
         let modeLabel = snapshot.presenceMode.rawValue.capitalized
         let visibleLabel = snapshot.isWindowVisible ? "Visible" : "Hidden"
-        statusHeaderItem.title = "ECHO · \(modeLabel) (\(visibleLabel))"
+        if snapshot.isPerceivingActive {
+            statusHeaderItem.title = "ECHO · Perceiving (\(modeLabel))"
+            statusItem.configureButton(
+                title: "ECHO · Perceiving",
+                systemSymbolName: "eye.circle.fill",
+                accessibilityDescription: "ECHO Desktop Companion (Perceiving)"
+            )
+        } else {
+            statusHeaderItem.title = "ECHO · \(modeLabel) (\(visibleLabel))"
+            statusItem.configureButton(
+                title: "ECHO",
+                systemSymbolName: "sparkles",
+                accessibilityDescription: "ECHO — \(modeLabel) (\(visibleLabel))"
+            )
+        }
 
         if snapshot.isDegradedMemoryStore {
             storeHealthItem.isHidden = false
@@ -212,6 +283,31 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         } else {
             storeHealthItem.isHidden = true
         }
+
+        switch snapshot.backendConnectionState {
+        case .healthy:
+            backendStatusItem.title = "AI Backend: Healthy"
+            reconnectBackendItem.isHidden = true
+        case .starting:
+            backendStatusItem.title = "AI Backend: Starting…"
+            reconnectBackendItem.isHidden = true
+        case .degraded:
+            if snapshot.isBackendCircuitBreakerOpen {
+                backendStatusItem.title = "AI Backend: Degraded (Circuit Open)"
+            } else if snapshot.backendRestartAttempts > 0 {
+                backendStatusItem.title = "AI Backend: Degraded (Retry #\(snapshot.backendRestartAttempts))"
+            } else {
+                backendStatusItem.title = "AI Backend: Degraded"
+            }
+            reconnectBackendItem.isHidden = false
+            reconnectBackendItem.isEnabled = true
+        case .offline:
+            backendStatusItem.title = "AI Backend: Offline"
+            reconnectBackendItem.isHidden = false
+            reconnectBackendItem.isEnabled = true
+        }
+
+        openChatItem.title = snapshot.isChatPopoverOpen ? "Close ECHO Chat" : "Ask ECHO…"
 
         toggleVisibilityItem.title = snapshot.isWindowVisible ? "Hide ECHO" : "Show ECHO"
         toggleAutonomousItem.title = snapshot.settings.isAutonomousBehaviorEnabled
@@ -233,6 +329,8 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         toggleActivityItem.state = snapshot.settings.isActivityMonitoringEnabled ? .on : .off
         toggleMemoryCaptureItem.state = snapshot.settings.allowsAutomaticMemoryProcessing ? .on : .off
         toggleMenuBarOnlyItem.state = snapshot.settings.menuBarOnlyMode ? .on : .off
+        toggleVoiceMuteItem.isEnabled = snapshot.settings.isVoiceEnabled
+        toggleVoiceMuteItem.state = snapshot.settings.isVoiceMuted ? .on : .off
 
         if snapshot.pendingReviewCount > 0 {
             openReviewItem.title = "Memory & Review (\(snapshot.pendingReviewCount) Pending)…"
@@ -263,7 +361,35 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         storeHealthItem.tag = MenuTag.storeHealthHeader.rawValue
         menu.addItem(storeHealthItem)
 
+        backendStatusItem = NSMenuItem(title: "AI Backend: Offline", action: nil, keyEquivalent: "")
+        backendStatusItem.isEnabled = false
+        backendStatusItem.tag = MenuTag.backendStatusHeader.rawValue
+        menu.addItem(backendStatusItem)
+
+        reconnectBackendItem = makeItem(
+            title: "Reconnect AI Backend",
+            action: #selector(handleReconnectBackend),
+            tag: .reconnectBackend
+        )
+        reconnectBackendItem.isHidden = true
+        menu.addItem(reconnectBackendItem)
+
         menu.addItem(.separator())
+
+        openChatItem = makeItem(
+            title: "Ask ECHO…",
+            action: #selector(handleOpenChatPopover),
+            keyEquivalent: "k",
+            tag: .openChatPopover
+        )
+        menu.addItem(openChatItem)
+
+        toggleVoiceMuteItem = makeItem(
+            title: "Mute Voice Output",
+            action: #selector(handleToggleVoiceMute),
+            tag: .toggleVoiceMute
+        )
+        menu.addItem(toggleVoiceMuteItem)
 
         toggleVisibilityItem = makeItem(
             title: "Hide ECHO",
@@ -378,6 +504,48 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         )
         menu.addItem(openReviewItem)
 
+        let memoryInspectorItem = makeItem(
+            title: "Memory Inspector…",
+            action: #selector(handleOpenMemoryInspector),
+            tag: .openMemoryInspector
+        )
+        menu.addItem(memoryInspectorItem)
+
+        let knowledgeCollectionsItem = makeItem(
+            title: "Knowledge Collections…",
+            action: #selector(handleOpenKnowledgeCollections),
+            tag: .openKnowledgeCollections
+        )
+        menu.addItem(knowledgeCollectionsItem)
+
+        let learningHistoryItem = makeItem(
+            title: "What ECHO Learned…",
+            action: #selector(handleOpenLearningHistory),
+            tag: .openLearningHistory
+        )
+        menu.addItem(learningHistoryItem)
+
+        let personalitySettingsItem = makeItem(
+            title: "Personality & Style…",
+            action: #selector(handleOpenPersonalitySettings),
+            tag: .openPersonalitySettings
+        )
+        menu.addItem(personalitySettingsItem)
+
+        let perceptionSettingsItem = makeItem(
+            title: "Perception & Privacy…",
+            action: #selector(handleOpenPerceptionSettings),
+            tag: .openPerceptionSettings
+        )
+        menu.addItem(perceptionSettingsItem)
+
+        let inspectorItem = makeItem(
+            title: "Behaviour Inspector…",
+            action: #selector(handleOpenBehaviourInspector),
+            tag: .openBehaviourInspector
+        )
+        menu.addItem(inspectorItem)
+
         menu.addItem(.separator())
 
         let quitItem = makeItem(
@@ -481,12 +649,51 @@ public final class StatusBarController: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    @objc private func handleToggleVoiceMute() {
+        handlers.onToggleVoiceMute()
+        refresh()
+    }
+
     @objc private func handleOpenSettings() {
         handlers.onOpenSettings()
     }
 
     @objc private func handleOpenMemoryReview() {
         handlers.onOpenMemoryReview()
+    }
+
+    @objc private func handleOpenMemoryInspector() {
+        handlers.onOpenMemoryInspector()
+    }
+
+    @objc private func handleOpenKnowledgeCollections() {
+        handlers.onOpenKnowledgeCollections()
+    }
+
+    @objc private func handleOpenLearningHistory() {
+        handlers.onOpenLearningHistory()
+    }
+
+    @objc private func handleOpenPersonalitySettings() {
+        handlers.onOpenPersonalitySettings()
+    }
+
+    @objc private func handleOpenPerceptionSettings() {
+        handlers.onOpenPerceptionSettings()
+    }
+
+    @objc private func handleOpenChatPopover() {
+        handlers.onOpenChatPopover()
+        refresh()
+    }
+
+    @objc private func handleOpenBehaviourInspector() {
+        handlers.onOpenBehaviourInspector()
+    }
+
+    @objc private func handleReconnectBackend() {
+        handlers.onReconnectBackend()
+        refresh()
     }
 
     @objc private func handleQuit() {

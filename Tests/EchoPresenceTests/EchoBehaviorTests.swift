@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import EchoBehaviour
 import Foundation
 import SpriteKit
 import Testing
@@ -875,5 +876,400 @@ struct EchoBehaviorTests {
 
         coordinator.stop(immediate: true)
         behavior.shutdown()
+    }
+
+    @Test("Stage D1: Active typing recency and Quiet Mode suppress autonomous wander/cues and emit safetyOverride directives")
+    func typingRecencyAndQuietModeSafetyGates() {
+        var events: [BehaviorEvent] = []
+        var wanderRequests: [CGPoint] = []
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 1.0,
+                maxIdleDuration: 1.0,
+                settlingDuration: 0.2,
+                postInteractionCooldown: 0.0,
+                wanderProbability: 1.0,
+                sitProbability: 0.0
+            ),
+            safetyGateConfiguration: SafetyGateConfiguration(typingSuppressionWindow: 3.0),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { target in
+                wanderRequests.append(target)
+                return true
+            },
+            randomUnit: { 0.05 }
+        )
+        behavior.onBehaviorEvent = { events.append($0) }
+        behavior.start()
+
+        // 1. Typing within suppression window blocks autonomous wander and ambient cues.
+        behavior.handleTypingInactivityUpdated(0.5)
+        behavior.evaluateNextBehaviorStep()
+        #expect(wanderRequests.isEmpty)
+        #expect(behavior.currentSafetyGateDecision.isActivelyTyping == true)
+        #expect(behavior.lastDirective?.behaviourID == .workFocus)
+        #expect(behavior.lastDirective?.priority == .safetyOverride)
+
+        // 2. Expiring typing inactivity allows autonomous wander to proceed normally.
+        behavior.handleTypingInactivityUpdated(4.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(wanderRequests.count == 1)
+        #expect(behavior.mode == .wandering)
+        #expect(behavior.lastDirective?.behaviourID == .wander)
+
+        // 3. Entering Quiet Mode cancels active wander and holds workFocus override until disabled.
+        behavior.setQuietModeEnabled(true)
+        #expect(behavior.mode == .resting)
+        #expect(behavior.lastDirective?.behaviourID == .workFocus)
+        #expect(behavior.lastDirective?.priority == .safetyOverride)
+
+        events.removeAll()
+        behavior.evaluateNextBehaviorStep()
+        #expect(wanderRequests.count == 1)
+        #expect(!events.contains { if case .ambientCueTriggered = $0 { return true }; return false })
+
+        behavior.setQuietModeEnabled(false)
+        behavior.evaluateNextBehaviorStep()
+        #expect(wanderRequests.count == 2)
+
+        behavior.shutdown()
+    }
+
+    @Test("Stage D2: Interruption stack resumes timely sitting, decays expired sitting past maxAge, and exposes 2–5 Hz cadence & feasibility")
+    func interruptionStackExpiryDwellAndArbitratorCadenceIntegration() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 80_000)
+        }
+        let clock = Clock()
+        var events: [BehaviorEvent] = []
+
+        let coordinator = CharacterAnimationCoordinator()
+        let character = EchoCharacterNode()
+        coordinator.attach(to: character)
+        coordinator.startIdle()
+
+        let arbitratorConfig = BehaviourArbitratorConfiguration(
+            decisionCadenceHz: 4.0,
+            feasibility: FeasibilityMaskConfiguration(
+                minDwellDurations: [.idle: 0.0, .sit: 18.0],
+                cooldownDurations: [.greet: 240.0]
+            ),
+            hysteresis: HysteresisConfiguration(
+                switchThreshold: 0.15,
+                interruptionResumeMaxAge: 45.0,
+                maxStackDepth: 4
+            )
+        )
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 5.0,
+                maxIdleDuration: 5.0,
+                postureDwellDuration: 18.0,
+                maxListeningDuration: 120.0,
+                decisionCadenceHz: 4.0
+            ),
+            arbitratorConfiguration: arbitratorConfig,
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.1 }
+        )
+        behavior.onBehaviorEvent = { [weak behavior] event in
+            events.append(event)
+            let accepted = coordinator.handleBehaviorEvent(event)
+            behavior?.reconcileEventDispatch(event, accepted: accepted)
+        }
+        behavior.start()
+        #expect(behavior.effectiveDecisionCadenceHz == 4.0)
+
+        // 1. Sit for 8s, interrupt with listening for 10s (< 45s maxAge) -> pushes stack and resumes sitting cleanly with remaining ~10s dwell.
+        #expect(behavior.requestPosture(.sitting) == true)
+        #expect(behavior.currentBehaviourID == .sit)
+        clock.now = clock.now.addingTimeInterval(8.0)
+
+        #expect(behavior.beginListening() == true)
+        #expect(behavior.interruptionStackDepth == 1)
+        #expect(behavior.currentBehaviourID == .listen)
+
+        clock.now = clock.now.addingTimeInterval(10.0)
+        #expect(behavior.endExpressiveSession(immediate: true) == true)
+        #expect(behavior.interruptionStackDepth == 0)
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(behavior.currentBehaviourID == .sit)
+        #expect(coordinator.posture == .sitting)
+
+        // Evaluate step inside remaining dwell (only 5s more -> total 13s < 18s) -> FeasibilityMask reports minDwellActive for wander/lookAround.
+        clock.now = clock.now.addingTimeInterval(5.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.activePostureIntent == .sitting)
+        #expect(behavior.lastFeasibilityResult?.maskedReasons[.wander]?.contains(.minDwellActive) == true)
+
+        // 2. Prolonged interruption past `interruptionResumeMaxAge` (60s > 45s) decays stale sitting cleanly to neutral on end.
+        #expect(behavior.beginListening() == true)
+        #expect(behavior.interruptionStackDepth == 1)
+        clock.now = clock.now.addingTimeInterval(60.0)
+        #expect(behavior.endExpressiveSession(immediate: true) == true)
+        #expect(behavior.interruptionStackDepth == 0)
+        #expect(behavior.activePostureIntent == .neutral)
+        #expect(events.contains(.postureRequested(.neutral)))
+
+        coordinator.stop(immediate: true)
+        behavior.shutdown()
+    }
+
+    @Test("Stage D3: EchoBehaviorController updates InternalState, scores Stage 3 utilities, and persists opt-in JSONL telemetry")
+    func internalStateUtilityScorerAndTelemetryIntegration() throws {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 90_000)
+        }
+        let clock = Clock()
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo_d3_behavior_telemetry_\(UUID().uuidString)", isDirectory: true)
+        let logURL = tempDir.appendingPathComponent("behaviour_decisions.jsonl", isDirectory: false)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let telemetryLogger = DecisionTelemetryLogger(
+            configuration: DecisionTelemetryConfiguration(isEnabled: true, flushThreshold: 8),
+            logFileURL: logURL
+        )
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 5.0,
+                maxIdleDuration: 5.0,
+                wanderProbability: 0.0,
+                sitProbability: 0.0
+            ),
+            telemetryLogger: telemetryLogger,
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.2 }
+        )
+        behavior.start()
+        let initialEngagement = behavior.internalState.engagement
+
+        // Interaction boosts internal engagement cleanly within [0, 1].
+        clock.now = clock.now.addingTimeInterval(5.0)
+        behavior.handleInteractionEvent(.tapTriggered)
+        #expect(behavior.internalState.engagement > initialEngagement)
+        behavior.handleTapReactionCompleted()
+
+        // Advance past settling/cooldown: first step exits settling -> resting, second step scores Stage 3 utilities & logs telemetry.
+        clock.now = clock.now.addingTimeInterval(10.0)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.mode == .resting)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.lastUtilityBreakdown != nil)
+        #expect(behavior.lastTelemetryRecord?.contextSnapshot.contextCategoryName == "unknown")
+        #expect(telemetryLogger.pendingCount >= 1)
+
+        // shutdown() flushes buffered JSONL telemetry to disk cleanly.
+        behavior.shutdown()
+        #expect(telemetryLogger.pendingCount == 0)
+        #expect(telemetryLogger.writtenRecordCount >= 1)
+        let contents = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(!contents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    @Test("EchoBehaviorController allows conversation listen/think/talk during hover while blocking during drag and pause (G4)")
+    @MainActor
+    func expressiveConversationSessionsAllowHoverAndRespectDragAndPause() {
+        let controller = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 5.0,
+                maxIdleDuration: 5.0,
+                wanderProbability: 0.0,
+                sitProbability: 0.0
+            ),
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true }
+        )
+        var events: [BehaviorEvent] = []
+        controller.onBehaviorEvent = { event in
+            events.append(event)
+            controller.reconcileEventDispatch(event, accepted: true)
+        }
+        controller.start()
+
+        // Hovering blocks autonomous/unflagged sessions by default, but allows explicit chat sessions.
+        controller.handleInteractionEvent(.hoverChanged(isHovering: true))
+        #expect(controller.beginListening() == false)
+        #expect(controller.beginListening(allowDuringHover: true) == true)
+        #expect(controller.activeExpressionSession == .listening)
+
+        #expect(controller.beginThinking(allowDuringHover: true) == true)
+        #expect(controller.activeExpressionSession == .thinking)
+
+        #expect(controller.startTalking(intensity: 0.64, allowDuringHover: true) == true)
+        #expect(controller.activeExpressionSession == .talking)
+
+        #expect(controller.endExpressiveSession() == true)
+        #expect(controller.activeExpressionSession == .none)
+
+        // Active dragging blocks conversation sessions safely.
+        controller.handleInteractionEvent(.dragStarted)
+        #expect(controller.beginListening(allowDuringHover: true) == false)
+        controller.handleInteractionEvent(.dragEnded)
+
+        // Listening resumes after drag completes, then clears if activity pauses (sleep/lock).
+        #expect(controller.beginListening(allowDuringHover: true) == true)
+        controller.handleActivityEvent(.stateChanged(from: .idle, to: .locked))
+        #expect(controller.activeExpressionSession == .none)
+        #expect(controller.beginListening(allowDuringHover: true) == false)
+
+        #expect(events.contains(.listeningStarted))
+        #expect(events.contains(.thinkingStarted))
+        #expect(events.contains(.talkingStarted(intensity: 0.64)))
+        #expect(events.contains(.expressiveSessionEnded(immediate: false)))
+    }
+
+    @Test("Hover exit through wired EchoInteractionController resets state before notifying EchoBehaviorController")
+    @MainActor
+    func hoverExitResumesAutonomousWanderingViaWiredInteractionCallback() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 10_000)
+        }
+        let clock = Clock()
+        let windowController = DesktopWindowController(screenProvider: { [primaryScreen] })
+        windowController.show()
+        let movementController = EchoMovementController(
+            windowController: windowController,
+            screenProvider: { [primaryScreen] }
+        )
+        let interactionController = EchoInteractionController(
+            windowController: windowController,
+            movementController: movementController
+        )
+        var wanderCount = 0
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 2.0,
+                maxIdleDuration: 2.0,
+                settlingDuration: 1.0,
+                postInteractionCooldown: 3.0,
+                wanderProbability: 1.0
+            ),
+            windowController: windowController,
+            movementController: movementController,
+            interactionController: interactionController,
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 600, y: 350) },
+            wanderExecutor: { _ in
+                wanderCount += 1
+                return true
+            },
+            nowProvider: { clock.now },
+            randomUnit: { 0.1 }
+        )
+        interactionController.onInteractionEvent = { event in
+            behavior.handleInteractionEvent(event)
+        }
+
+        behavior.start()
+        behavior.setPersonalityPreset(.playful)
+
+        // Hover enter -> observes and suspends autonomous timer.
+        interactionController.handle(.hoverEntered)
+        #expect(interactionController.state == .hovering)
+        #expect(behavior.mode == .observing)
+        #expect(behavior.activePresencePolicy.allowsAutonomousBehavior == false)
+        #expect(behavior.hasScheduledDecisionTimer == false)
+
+        // Hover exit via callback alone (without drag/tap) must exit .observing -> .settling.
+        interactionController.handle(.hoverExited)
+        #expect(interactionController.state == .idle)
+        #expect(interactionController.isHovering == false)
+        #expect(behavior.activePresencePolicy.allowsAutonomousBehavior == true)
+        #expect(behavior.activePresencePolicy.allowsWandering == true)
+        #expect(behavior.mode == .settling)
+        #expect(behavior.hasScheduledDecisionTimer == true)
+
+        // Advancing past settling + cooldown resumes autonomous wandering cleanly.
+        clock.now = clock.now.addingTimeInterval(1.5)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.mode == .resting)
+
+        clock.now = clock.now.addingTimeInterval(2.5)
+        behavior.evaluateNextBehaviorStep()
+        #expect(behavior.mode == .wandering)
+        #expect(wanderCount == 1)
+
+        behavior.shutdown()
+        interactionController.shutdown()
+        movementController.shutdown()
+        windowController.close()
+    }
+
+    @Test("EchoBehaviorController captures implicit drag dismissal and proactive prompt cancel signals (J1)")
+    @MainActor
+    func capturesImplicitDesktopFeedbackSignals() {
+        final class Clock: @unchecked Sendable {
+            var now = Date(timeIntervalSince1970: 1_765_100_000)
+        }
+
+        let clock = Clock()
+        let windowController = DesktopWindowController(screenProvider: { [primaryScreen] })
+        windowController.show()
+        let movementController = EchoMovementController(
+            windowController: windowController,
+            screenProvider: { [primaryScreen] }
+        )
+        let interaction = EchoInteractionController(
+            windowController: windowController,
+            movementController: movementController
+        )
+        let behavior = EchoBehaviorController(
+            configuration: BehaviorConfiguration(
+                minIdleDuration: 0.5,
+                maxIdleDuration: 0.5,
+                settlingDuration: 0.5,
+                postInteractionCooldown: 0.5,
+                wanderProbability: 1.0
+            ),
+            windowController: windowController,
+            movementController: movementController,
+            interactionController: interaction,
+            screenProvider: { [primaryScreen] },
+            originProvider: { CGPoint(x: 400, y: 300) },
+            wanderExecutor: { _ in true },
+            nowProvider: { clock.now },
+            randomUnit: { 0.0 }
+        )
+
+        var captured: [ImplicitDesktopFeedbackSignal] = []
+        behavior.onFeedbackSignalCaptured = { captured.append($0) }
+
+        behavior.start()
+        behavior.handleVisibilityChanged(true)
+        behavior.evaluateNextBehaviorStep()
+        if behavior.mode != .wandering {
+            clock.now = clock.now.addingTimeInterval(2.0)
+            behavior.evaluateNextBehaviorStep()
+        }
+
+        // Dragging ECHO within 1.0s of autonomous action captures implicit dismissal.
+        clock.now = clock.now.addingTimeInterval(0.7)
+        behavior.handleInteractionEvent(.dragStarted)
+        behavior.handleInteractionEvent(.dragEnded)
+
+        #expect(captured.count >= 1)
+        #expect(captured.first?.feedbackType == .implicitDismissal)
+        #expect(captured.first?.cueKind == .draggedShortlyAfterAutonomousAction)
+
+        let cancelSignal = behavior.recordProactivePromptDismissal(
+            relatedBehaviour: .greet,
+            elapsedSeconds: 0.5
+        )
+        #expect(cancelSignal.cueKind == .cancelledProactivePrompt)
+        #expect(behavior.recentFeedbackSignals.count >= 2)
+
+        behavior.shutdown()
+        interaction.shutdown()
+        movementController.shutdown()
+        windowController.close()
     }
 }

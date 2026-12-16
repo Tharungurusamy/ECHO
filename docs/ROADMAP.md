@@ -50,10 +50,10 @@ flowchart LR
 | 1 | `PHASE-A` | Desktop Foundation | None | `A1`–`A14` | `COMPLETED` (`A1`–`A14` verified; Macro Phase 1 desktop shell, tray/settings, adaptive `15 FPS` idle pacing, & memory governance closed) |
 | 2 | `PHASE-B` | Character Visual System | `PHASE-A` | `B1`–`B5` | `COMPLETED` (`B1`–`B4` absorbed by `A3`–`A5`/`A8`/`A14`; `B5.1`–`B5.4` verified, `114/114` tests) |
 | 3 | `PHASE-C` | Movement System | `PHASE-B` | `C1`–`C5` | `COMPLETED` (`C1`–`C5` absorbed by `A6`–`A7` & `A14` adaptive idle pacing) |
-| 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `IN PROGRESS` (Foundation in `A8`–`A11` + `B5.3A–B`; `EchoBehaviour` module split & full utility/telemetry stack pending) |
-| 5 | `PHASE-F` | AI Backend Foundation | `PHASE-D` | `F1`–`F4` | `PLANNED` |
-| 6 | `PHASE-E` | Custom Neural Behaviour Model | `PHASE-D`, `PHASE-F` | `E1`–`E4` | `PLANNED` |
-| 7 | `PHASE-G` | Cognitive Engine & LLM | `PHASE-F`, `PHASE-D` | `G1`–`G4` | `PLANNED` |
+| 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `COMPLETED` (`D1`–`D4` verified, `128/128` tests, `0` warnings, `CODESIGN_OK`) |
+| 5 | `PHASE-F` | AI Backend Foundation | `PHASE-D` | `F1`–`F4` | `COMPLETED` (`F1`–`F4` verified, `136/136` Swift + `11/11` `pytest` + Ruff clean, `0` warnings, `CODESIGN_OK`) |
+| 6 | `PHASE-E` | Custom Neural Behaviour Model | `PHASE-D`, `PHASE-F` | `E1`–`E4` | `COMPLETED` (`E1`–`E4` verified, `143/143` Swift + `20/20` `pytest` + Ruff clean, `0` warnings, `CODESIGN_OK`) |
+| 7 | `PHASE-G` | Cognitive Engine & LLM | `PHASE-F`, `PHASE-D` | `G1`–`G4` | `IN PROGRESS` (`G3` verified `2026-12-06`; next: `G4`) |
 | 8 | `PHASE-H` | Memory Engine | `PHASE-F`, `PHASE-G` | `H1`–`H4` | `PLANNED` |
 | 9 | `PHASE-I` | RAG Engine | `PHASE-H` | `I1`–`I4` | `PLANNED` |
 | 10 | `PHASE-J` | Rapid Learning | `PHASE-D`, `PHASE-H` | `J1`–`J3` | `PLANNED` |
