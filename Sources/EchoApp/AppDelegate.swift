@@ -72,6 +72,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var maintenanceTimer: Timer?
     private var renderDemotionTask: Task<Void, Never>?
     private var activeTranscriptionTask: Task<Void, Never>?
+    private var pendingCognitiveSyncTask: Task<Void, Never>?
     private var isApplyingSettings = false
     private var isSyncingPersonalityFromSidecar = false
     private var isRunningMaintenance = false
@@ -635,7 +636,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             clearApiKey: clearKey
         )
         let client = sidecarSupervisor.udsClient
-        Task {
+        let previousTask = pendingCognitiveSyncTask
+        pendingCognitiveSyncTask = Task {
+            _ = await previousTask?.value
             _ = try? await client.configureCognitive(request)
         }
     }

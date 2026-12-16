@@ -1441,7 +1441,7 @@ struct EchoAppStage2CTests {
         #expect(decodedLegacy.llmProviderId == "ollama_local")
         #expect(decodedLegacy.llmDefaultTier == "fast")
         #expect(decodedLegacy.llmFastModel == "qwen2.5:7b")
-        #expect(decodedLegacy.llmReasoningModel == "qwen2.5:7b")
+        #expect(decodedLegacy.llmReasoningModel == "qwen2.5:14b")
 
         let suiteName = "com.echo.g1.cognitive.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

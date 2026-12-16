@@ -401,6 +401,10 @@ public struct SettingsView: View {
                     }
                 }
                 .disabled(!viewModel.settings.isVoiceEnabled)
+
+                Text("Uses on-device Apple Speech recognition & macOS system voices — zero cloud APIs.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .onAppear {
                 viewModel.loadAvailableVoicesIfNeeded()

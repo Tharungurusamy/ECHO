@@ -41,7 +41,7 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
         case .openai: "gpt-4o"
         case .anthropic: "claude-3-7-sonnet-latest"
         case .gemini: "gemini-2.5-pro"
-        case .ollamaLocal: "qwen2.5:7b"
+        case .ollamaLocal: "qwen2.5:14b"
         }
     }
 

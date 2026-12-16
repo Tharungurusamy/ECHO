@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Default (`ADR-073`) + Ollama-Distilled `BehaviourMLP v0.2.0` (`ADR-074`)** — Live `qwen2.5:7b` distillation & telemetry retraining promoted `v0.2.0` (`99.38%` val top-1, active in `Echo.app` `/v1/health`), **`240/240` Swift tests across `58` suites in `27.529s` sequential `--no-parallel`**, `0` Swift warnings, **`113/113` `pytest` in `13.55s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier (`qwen2.5:7b` / `qwen2.5:14b`, `ADR-073`/`ADR-075`) + `BehaviourMLP v0.2.0` (`ADR-074`)** — 100% offline LLM chat, reasoning, distillation, RAG, memory, and Apple on-device voice (`180` system voices), **`240/240` Swift tests across `58` suites in `26.920s` sequential `--no-parallel`**, `0` Swift warnings, **`113/113` `pytest` in `13.06s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0 Stage 3: `qwen2.5:14b` Reasoning, On-Device Voice & FIFO Sync (`ADR-075`)
+- **Goal:** Upgrade local reasoning tier to `qwen2.5:14b` (`9.0 GB`), verify offline on-device Apple Speech/TTS voice readiness, and fix FIFO cognitive sync ordering in `AppDelegate` (`ADR-075`).
+- **Files Modified:** `Sources/EchoPlatform/Security/KeychainStore.swift`, `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoApp/AppDelegate.swift`, `Sources/EchoApp/UI/SettingsView.swift`, `backend/echo_core/cognitive/types.py`, `Tests/EchoAppTests/EchoAppTests.swift`, `Documentation/*`, `docs/*` + `ADR-075`.
+- **Verification:** Pulled `qwen2.5:14b`; confirmed `ON_DEVICE_STT: true` & `180` macOS system voices; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`240/240` Swift tests across `58` suites in `26.920s`**, `0` Swift warnings, Ruff `All checks passed!`, **`113/113` `pytest` in `13.06s`**, `Build of product 'EchoApp' complete! (4.69s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` confirmed `behaviour_nn v0.2.0` and streamed `"Reasoning model live, confirmed."` on `qwen2.5:14b`.
 
 ### 2026-12-16 — Post-v1.0 Stage 2: Ollama Teacher Distillation & `BehaviourMLP v0.2.0` (`ADR-074`)
 - **Goal:** Build a zero-API local training pipeline using `qwen2.5:7b` Ollama + real desktop telemetry (`ReplayDatasetBuilder`) to train and promote `BehaviourMLP v0.2.0` (`ADR-074`).

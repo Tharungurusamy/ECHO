@@ -567,3 +567,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Updated `resolve_default_model_bundle_dir` (`bundle.py`) and `BehaviourNNService.from_config` (`service.py`) to auto-select the highest verified semver bundle under `config.models_dir/behaviour` while leaving immutable shipped `backend/models/behaviour/v0.1.0/` untouched as fallback.
   - Added automated suite `backend/tests/test_ollama_teacher_and_retraining.py` and executed live `qwen2.5:7b` distillation (`23` accepted teacher samples + `1` unsafe teacher decision rejected pre-training, `val top1 = 99.375%`, `golden top1 = 93.75%`, `ECE = 0.010276`).
 - **Consequences:** ECHO now learns offline from local Ollama (`qwen2.5:7b`) + user telemetry into versioned runtime bundles (`v0.2.0` active in `Echo.app` `/v1/health`) with zero regression to shipped `v0.1.0` test baselines.
+
+---
+
+## ADR-075: Local `qwen2.5:14b` Reasoning Tier, Offline Apple Voice Verification & FIFO Cognitive Sync (`Post-v1.0 Stage 3`, `2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** With `qwen2.5:7b` serving ECHO's fast chat & distillation tier and `qwen2.5:14b` pulled onto Apple Silicon M5, ECHO needed distinct fast (`7b`) vs reasoning (`14b`) defaults, FIFO ordering for rapid Settings cognitive config updates, and explicit host verification of on-device voice STT/TTS.
+- **Decision:**
+  - Pulled `qwen2.5:14b` (`9.0 GB`, digest `7cdf5a0187d5`) into Ollama and wired `llmFastModel = "qwen2.5:7b"` + `llmReasoningModel = "qwen2.5:14b"` across `KeychainStore.swift`, `EchoSettings.swift`, `backend/echo_core/cognitive/types.py`, and `EchoAppTests.swift`.
+  - Verified Apple on-device Speech Recognition (`ON_DEVICE_STT: true`) and macOS `AVSpeechSynthesizer` voices (`180` installed voices) on host, surfacing an explicit offline voice caption in `SettingsView.swift`.
+  - Serialized `AppDelegate.syncCognitiveConfigToSidecar` via `pendingCognitiveSyncTask` (`_ = await previousTask?.value`) so rapid sequential Settings changes cannot overtake one another over UDS.
+- **Consequences:** ECHO runs completely offline end-to-end across dual local LLMs (`qwen2.5:7b` fast / `qwen2.5:14b` reasoning), `BehaviourMLP v0.2.0`, hybrid RAG, 5-type SQLite memory, and on-device voice with zero cloud API keys required.

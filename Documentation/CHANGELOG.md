@@ -4,6 +4,10 @@
 
 ---
 
+## Post-v1.0 Stage 3 — `qwen2.5:14b` Reasoning, On-Device Voice & FIFO Sync (`2026-12-16`)
+- **Modified:** Wired `qwen2.5:14b` as Ollama default `reasoning` tier (`KeychainStore.swift`, `EchoSettings.swift`, `types.py`, `EchoAppTests.swift`), serialized `AppDelegate.syncCognitiveConfigToSidecar` via `pendingCognitiveSyncTask`, and added on-device voice privacy caption in `SettingsView.swift` (`ADR-075`).
+- **Verified:** Pulled `qwen2.5:14b` (`9.0 GB`), confirmed `ON_DEVICE_STT: true` & `180` macOS voices; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `240/240` Swift tests in `26.920s`, `0` warnings, Ruff clean, `113/113` `pytest` in `13.06s`, `CODESIGN_STRICT_OK`); live `Echo.app` streamed `qwen2.5:14b` reasoning (`"Reasoning model live, confirmed."`, `5031.91 ms`).
+
 ## Post-v1.0 Stage 2 — Ollama Teacher Distillation & `BehaviourMLP v0.2.0` (`2026-12-16`)
 - **Added:** `backend/echo_core/behaviour_nn/distill.py` (`OllamaBehaviourTeacher`, `collect_replay_teacher_samples`, `build_distilled_dataset_bundle`, `retrain_and_promote_bundle`, CLI entrypoint) and `backend/tests/test_ollama_teacher_and_retraining.py`.
 - **Modified:** Updated `bundle.py` & `service.py` to auto-select highest verified semver bundle under `config.models_dir/behaviour/` while keeping shipped `v0.1.0` immutable; re-exported APIs in `__init__.py` (`ADR-074`).

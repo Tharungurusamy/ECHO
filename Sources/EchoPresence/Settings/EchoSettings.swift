@@ -92,7 +92,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         llmProviderId: String = "ollama_local",
         llmDefaultTier: String = "fast",
         llmFastModel: String = "qwen2.5:7b",
-        llmReasoningModel: String = "qwen2.5:7b",
+        llmReasoningModel: String = "qwen2.5:14b",
         isVoiceEnabled: Bool = true,
         isVoiceMuted: Bool = false,
         preferredVoiceIdentifier: String = "",
@@ -119,7 +119,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.llmProviderId = Self.normalizeToken(llmProviderId, fallback: "ollama_local")
         self.llmDefaultTier = Self.normalizeTier(llmDefaultTier)
         self.llmFastModel = Self.normalizeToken(llmFastModel, fallback: "qwen2.5:7b")
-        self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "qwen2.5:7b")
+        self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "qwen2.5:14b")
         self.isVoiceEnabled = isVoiceEnabled
         self.isVoiceMuted = isVoiceMuted
         self.preferredVoiceIdentifier = preferredVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
