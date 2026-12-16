@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-076`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, and `ChatPopover` ⚡ / `/do` desktop agent execution (`Desktop`/`Documents`/`Downloads` + allowlisted macOS apps + `ApprovalSheet`), **`242/242` Swift tests across `59` suites in `26.562s` sequential `--no-parallel`**, `0` Swift warnings, **`115/115` `pytest` in `13.23s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-077`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, natural chat/TTS phrasing, and `ChatPopover` ⚡ / `/do` desktop agent execution (`Desktop`/`Documents`/`Downloads` + allowlisted macOS apps + `.modalPanel` `ApprovalSheet`), **`244/244` Swift tests across `59` suites in `26.499s` sequential `--no-parallel`**, `0` Swift warnings, **`116/116` `pytest` in `12.92s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0: Conversational UX Polish, Dotfile Filtering & Approval Layering (`ADR-077`)
+- **Goal:** Eliminate stiff/robotic chat & TTS phrasing, strip raw verification log prefixes from desktop agent chat output, skip `.DS_Store`/`.localized` dotfile clutter in `fs.search`, raise `ApprovalSheet` above `ChatFloatingPanel` (`.modalPanel`), and skip spurious `/v1/cognitive/chat/cancel` calls for `"agent_"` tasks (`ADR-077`).
+- **Files Modified:** `backend/echo_core/cognitive/prompt.py`, `backend/echo_core/tools/builtin.py`, `backend/tests/test_laptop_interaction_wiring.py`, `Sources/EchoApp/UI/{ApprovalSheetWindowController.swift,ChatPopoverViewModel.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-077`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`244/244` Swift tests across `59` suites in `26.499s`**, `0` Swift warnings, Ruff `All checks passed!`, **`116/116` `pytest` in `12.92s`**, `Build of product 'EchoApp' complete! (4.66s)`, **`CODESIGN_STRICT_OK`**); relaunched live `dist/Echo.app` cleanly via `./scripts/run-dev.sh`.
 
 ### 2026-12-16 — Post-v1.0: Live Laptop Interaction Bridge (`ADR-076`)
 - **Goal:** Connect `ChatPopover` (`⌘K` + ⚡ Action Mode) to `POST /v1/agent/run` with production macOS allowlists (`Desktop`, `Documents`, `Downloads`, allowlisted apps & HTTPS domains) so local Ollama can safely interact with the laptop (`ADR-076`).

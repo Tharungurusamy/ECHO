@@ -4,6 +4,10 @@
 
 ---
 
+## Post-v1.0 — Conversational UX Polish & Approval Layering (`2026-12-16`)
+- **Modified:** Warmed conversational system prompts (`prompt.py`, `AppDelegate.swift`), added `AppDelegate.formatHumanAgentOutcome` to format desktop action replies naturally, skipped hidden macOS dotfiles in `builtin.py` (`_handle_fs_search`), set `ApprovalSheetWindowController` window level to `.modalPanel`, and skipped `/v1/cognitive/chat/cancel` for `"agent_"` tasks (`ChatPopoverViewModel.swift`) (`ADR-077`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `26.499s`, `0` warnings, Ruff clean, `116/116` `pytest` in `12.92s`, `CODESIGN_STRICT_OK`); relaunched live `Echo.app` via `./scripts/run-dev.sh`.
+
 ## Post-v1.0 — Live Laptop Interaction Bridge (`2026-12-16`)
 - **Added:** `SecurityPolicyConfig.default_desktop()` (`gate.py`), `backend/tests/test_laptop_interaction_wiring.py`, and `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`.
 - **Modified:** Wired `default_desktop()` into `runtime.py`; added runtime allowlists & balanced JSON parsing to `planner.py`; enriched step summaries in `reporter.py`; added ⚡ Action Mode & safe user-intent desktop action routing in `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, and `AppDelegate.swift` (`ADR-076`).

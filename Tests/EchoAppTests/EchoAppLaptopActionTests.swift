@@ -70,4 +70,83 @@ struct EchoAppLaptopActionTests {
         #expect(vm.turns.last?.content.contains("Opened Calculator") == true)
         #expect(vm.phase == .listening)
     }
+
+    @Test("AppDelegate.formatHumanAgentOutcome strips robotic verification log headers into natural speech")
+    @MainActor
+    func formatsHumanAgentOutcomeCleanly() {
+        let openTask = BridgeAgentTaskResponse(
+            id: "t1",
+            goal: "open Calculator",
+            status: "completed",
+            currentStepIndex: 1,
+            errorMessage: nil,
+            resultSummary: "Completed task 'open Calculator' (1/1 steps verified cleanly).\nOpened Calculator",
+            createdAt: "2026-12-16T23:30:00Z",
+            updatedAt: "2026-12-16T23:30:01Z",
+            completedAt: "2026-12-16T23:30:01Z",
+            steps: []
+        )
+        #expect(AppDelegate.formatHumanAgentOutcome(openTask) == "Opened Calculator.")
+
+        let emptySearchTask = BridgeAgentTaskResponse(
+            id: "t2",
+            goal: "find files on Desktop",
+            status: "completed",
+            currentStepIndex: 1,
+            errorMessage: nil,
+            resultSummary: "Completed task 'find files on Desktop' (1/1 steps verified cleanly).\nFound 0 file(s): ",
+            createdAt: "2026-12-16T23:30:00Z",
+            updatedAt: "2026-12-16T23:30:01Z",
+            completedAt: "2026-12-16T23:30:01Z",
+            steps: []
+        )
+        #expect(AppDelegate.formatHumanAgentOutcome(emptySearchTask) == "I didn't find any matching files there.")
+
+        let multiSearchTask = BridgeAgentTaskResponse(
+            id: "t3",
+            goal: "list PDFs in Downloads",
+            status: "completed",
+            currentStepIndex: 1,
+            errorMessage: nil,
+            resultSummary: "Completed task 'list PDFs in Downloads' (1/1 steps verified cleanly).\nFound 2 file(s): a.pdf, b.pdf",
+            createdAt: "2026-12-16T23:30:00Z",
+            updatedAt: "2026-12-16T23:30:01Z",
+            completedAt: "2026-12-16T23:30:01Z",
+            steps: []
+        )
+        #expect(AppDelegate.formatHumanAgentOutcome(multiSearchTask) == "Found 2 files: a.pdf, b.pdf.")
+    }
+
+    @Test("ChatPopoverViewModel does not call cognitive cancel endpoint for agent_ requests")
+    @MainActor
+    func cancelAgentActionSkipsCognitiveCancelHandler() async {
+        final class CancelBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _cancelledIds: [String] = []
+            func append(_ id: String) { lock.lock(); _cancelledIds.append(id); lock.unlock() }
+            var cancelledIds: [String] { lock.lock(); defer { lock.unlock() }; return _cancelledIds }
+        }
+        let box = CancelBox()
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+            cancelHandler: { requestId in
+                box.append(requestId)
+                return BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            },
+            agentTaskHandler: { _ in
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                return "Done"
+            }
+        )
+
+        vm.draftInput = "open Calculator"
+        let task = vm.submitMessage()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        vm.cancelActiveTurn()
+        await task?.value
+
+        #expect(box.cancelledIds.isEmpty)
+        #expect(vm.turns.count == 1)
+    }
 }

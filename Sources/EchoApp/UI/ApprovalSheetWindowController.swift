@@ -41,7 +41,7 @@ public final class ApprovalSheetWindowController: NSObject, NSWindowDelegate {
         let createdWindow = NSWindow(contentViewController: hostingController)
         createdWindow.title = "ECHO · Action Approval"
         createdWindow.styleMask = [.titled, .closable]
-        createdWindow.level = .floating
+        createdWindow.level = .modalPanel
         createdWindow.isReleasedWhenClosed = false
         createdWindow.center()
         createdWindow.delegate = self

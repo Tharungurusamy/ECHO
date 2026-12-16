@@ -335,7 +335,7 @@ public final class ChatPopoverViewModel {
             let assistantPlaceholder = ChatConversationTurn(
                 id: assistantTurnId,
                 role: .assistant,
-                content: "Planning desktop action…",
+                content: "Working on it…",
                 isStreaming: true
             )
             turns.append(userTurn)
@@ -417,7 +417,8 @@ public final class ChatPopoverViewModel {
         activeStreamTask = nil
 
         if let index = turns.lastIndex(where: { $0.id == turns.last?.id && $0.isStreaming }) {
-            if turns[index].content.isEmpty {
+            let trimmedContent = turns[index].content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedContent.isEmpty || trimmedContent == "Working on it…" {
                 turns.remove(at: index)
             } else {
                 turns[index].isStreaming = false
@@ -426,7 +427,7 @@ public final class ChatPopoverViewModel {
             onTurnsChanged(turns)
         }
 
-        if let requestId {
+        if let requestId, !requestId.hasPrefix("agent_") {
             let cancel = cancelHandler
             Task {
                 _ = try? await cancel(requestId)

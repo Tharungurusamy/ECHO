@@ -593,3 +593,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Injected runtime allowlist hints (`resolved_roots`, `normalized_domains`, allowlisted macOS apps) and balanced JSON extraction into `Planner` (`planner.py`), and enriched `Reporter.build_report` (`reporter.py`) with concise step output summaries (matched filenames, opened apps/URLs, excerpts).
   - Wired `agentTaskHandler` (`UDSClient.runAgentTask(..., timeout: 135.0)`), explicit ⚡ Action Mode toggle (`ChatPopoverView.swift`), `/do`/`/act`/`/run` prefixes, and user-direct desktop intent detection (`ChatPopoverViewModel.detectDesktopActionGoal`) cleanly through `AppDelegate.swift` + existing `ApprovalSheetWindowController`, leaving passive RAG/perceived text strictly isolated from tool triggers (`P3`).
 - **Consequences:** Users can ask ECHO directly via `⌘K` (or ⚡ Action Mode) to search/organize `Desktop`/`Documents`/`Downloads` files or open allowlisted apps (`Calculator`, `Safari`, `Notes`, `Finder`, `Xcode`, etc.) & HTTPS URLs with native `ApprovalSheet` gating, while protected paths (`~/.ssh/id_rsa`) remain rejected pre-execution.
+
+---
+
+## ADR-077: Conversational Response Polish, Dotfile Filtering & Approval Sheet Z-Order (`2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** First live desktop runs with `ADR-076` exposed three causes of robotic behavior: (1) formal/stiff system prompts in `AppDelegate.makeChatPopoverController()` and `DEFAULT_ECHO_SYSTEM_PROMPT` (`prompt.py`), (2) `ChatPopover` displaying & reading aloud raw `Reporter.build_report` headers (`"Completed task '...' (1/1 steps verified cleanly)."`) and `_handle_fs_search` returning hidden macOS dotfiles (`.DS_Store`, `.localized`) on `"*"` searches, and (3) `ApprovalSheetWindowController` sharing `.floating` window level with `ChatFloatingPanel` while `cancelActiveTurn` sent `"agent_..."` IDs to `/v1/cognitive/chat/cancel` (`accepted=False`).
+- **Decision:**
+  - Updated `AppDelegate.makeChatPopoverController()` `systemPromptProvider` and `DEFAULT_ECHO_SYSTEM_PROMPT` (`prompt.py`) for warm, concise conversational phrasing while preserving `PersonalityPromptTranslator`'s `"never personal feelings"` safety invariant.
+  - Added `nonisolated static func formatHumanAgentOutcome(_ task: BridgeAgentTaskResponse)` in `AppDelegate.swift` to strip raw verification log prefixes from chat/TTS output while preserving `Reporter.build_report` internals, and updated `_handle_fs_search` (`builtin.py`) to skip leading `.` metadata dotfiles unless `args.pattern.startswith(".")`.
+  - Elevated `ApprovalSheetWindowController` window level to `.modalPanel` above `ChatFloatingPanel` and skipped `/v1/cognitive/chat/cancel` calls for `"agent_"` request IDs in `ChatPopoverViewModel.cancelActiveTurn`.
+- **Consequences:** Desktop actions and everyday chat feel responsive and natural without sacrificing verification logging or `ApprovalSheet` visibility.

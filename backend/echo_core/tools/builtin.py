@@ -235,6 +235,8 @@ def register_builtin_tools(
                 continue
             if not resolved.is_file():
                 continue
+            if not args.pattern.startswith(".") and resolved.name.startswith("."):
+                continue
             name_matches = fnmatch.fnmatch(resolved.name, args.pattern)
             if not name_matches:
                 continue

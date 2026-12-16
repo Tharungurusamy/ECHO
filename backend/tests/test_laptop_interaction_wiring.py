@@ -10,6 +10,7 @@ from echo_core.agents.planner import Planner
 from echo_core.agents.reporter import Reporter
 from echo_core.agents.types import TaskRecord, TaskStatus, TaskStepRecord, TaskStepStatus
 from echo_core.security.gate import PathContainmentError, SecurityGate, SecurityPolicyConfig
+from echo_core.tools.builtin import register_builtin_tools
 from echo_core.tools.registry import ToolRegistry
 from echo_core.tools.types import RiskTier
 
@@ -103,3 +104,24 @@ def test_planner_extracts_prose_wrapped_json_and_reporter_formats_step_highlight
     assert "2/2 steps verified cleanly" in report.summary
     assert "Found 1 file(s): todo.txt" in report.summary
     assert "Opened Notes" in report.summary
+
+
+def test_fs_search_skips_macos_hidden_dotfiles_unless_explicitly_requested(tmp_path: Path) -> None:
+    desktop = tmp_path / "home" / "Desktop"
+    desktop.mkdir(parents=True)
+    (desktop / ".DS_Store").write_bytes(b"\x00\x01")
+    (desktop / ".localized").write_text("", encoding="utf-8")
+    (desktop / "notes.txt").write_text("hello", encoding="utf-8")
+
+    gate = SecurityGate(policy=SecurityPolicyConfig.default_desktop(home=tmp_path / "home"))
+    registry = ToolRegistry()
+    register_builtin_tools(registry=registry, security_gate=gate)
+
+    fs_search = registry.get("fs.search")
+    default_call = registry.validate_call("fs.search", {"root": str(desktop), "pattern": "*"})
+    default_res = fs_search.handler(default_call.validated_input)
+    assert [Path(p).name for p in default_res.matches] == ["notes.txt"]
+
+    dotfile_call = registry.validate_call("fs.search", {"root": str(desktop), "pattern": ".*"})
+    dotfile_res = fs_search.handler(dotfile_call.validated_input)
+    assert sorted(Path(p).name for p in dotfile_res.matches) == [".DS_Store", ".localized"]

@@ -1844,13 +1844,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 BridgeAgentRunRequest(goal: goal, waitForCompletion: true),
                 timeout: 135.0
             )
-            if let summary = task.resultSummary, !summary.isEmpty {
-                return summary
-            }
-            if let errorMsg = task.errorMessage, !errorMsg.isEmpty {
-                return "Action \(task.status): \(errorMsg)"
-            }
-            return "Action \(task.status): \(task.goal)"
+            return Self.formatHumanAgentOutcome(task)
         }
         let resolvedActivation: (NSPanel) -> Void
         if let chatPopoverActivationHandler {
@@ -1876,7 +1870,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     systemPromptProvider: { [weak self] in
                         let preset = self?.settingsStore.settings.personalityPreset.rawValue ?? "balanced"
-                        return "You are ECHO, a calm, observant macOS desktop companion in \(preset) mode. Keep responses clear, warm, and concise."
+                        return "You are ECHO, a friendly, quick-witted macOS desktop companion running locally (style: \(preset)). Talk naturally like a sharp, helpful friend — warm, direct, and conversational. Avoid stiff, formal, or robotic phrasing, never say 'As an AI', and keep answers concise unless asked for detail."
                     },
                     onTurnsChanged: onTurnsChanged,
                     onVoiceToggleHandler: { [weak self] in
@@ -1952,6 +1946,50 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             application?.setActivationPolicy(policy)
         }
+    }
+
+    nonisolated static func formatHumanAgentOutcome(_ task: BridgeAgentTaskResponse) -> String {
+        if let rawSummary = task.resultSummary?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawSummary.isEmpty {
+            let lines = rawSummary
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let bodyLines: [String]
+            if let first = lines.first,
+               (first.hasPrefix("Completed task ")
+                    || first.hasPrefix("Task failed ")
+                    || first.hasPrefix("Task did not finish ")),
+               lines.count > 1 {
+                bodyLines = Array(lines.dropFirst())
+            } else {
+                bodyLines = lines
+            }
+
+            let cleanedLines = bodyLines.map { line -> String in
+                if line.hasPrefix("Found 0 file(s)") {
+                    return "I didn't find any matching files there."
+                }
+                if line.hasPrefix("Found 1 file(s):") {
+                    let rest = line.dropFirst("Found 1 file(s):".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                    return "Found 1 file: \(rest)"
+                }
+                if line.contains(" file(s):") {
+                    return line.replacingOccurrences(of: " file(s):", with: " files:")
+                }
+                return line
+            }
+            let joined = cleanedLines.joined(separator: "\n")
+            if let last = joined.last, !".!?".contains(last) {
+                return "\(joined)."
+            }
+            return joined
+        }
+        if let errorMsg = task.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !errorMsg.isEmpty {
+            return "Couldn't finish that: \(errorMsg)"
+        }
+        return "Done with \(task.goal)."
     }
 
     private func performQuit() {
