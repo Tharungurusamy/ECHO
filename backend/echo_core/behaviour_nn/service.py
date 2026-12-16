@@ -81,7 +81,7 @@ class BehaviourNNService:
         cls,
         config: EchoCoreConfig,
         *,
-        model_version: str = "v0.1.0",
+        model_version: str | None = None,
     ) -> BehaviourNNService | None:
         bundle_dir = resolve_default_model_bundle_dir(config, model_version=model_version)
         if bundle_dir is None:

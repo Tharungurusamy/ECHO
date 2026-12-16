@@ -2,7 +2,7 @@
 
 > **Operating Policy:** Single-Agent Operating Policy (`ECHO Principal Agent` / `echo_principal_engineer`; zero second agent, zero parallel/background coding agents, zero Swarm).  
 > **Source of Truth Priority:** `(1) Actual repository state -> (2) Verified tests & build results -> (3) Approved architecture decisions -> (4) Verified milestone reports -> (5) Session records & discussion summaries`.  
-> **Last Verified Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0` commit `fc95e01`) + Post-v1.0 Keyless Local Ollama Default (`ADR-073`)** — Default cognitive provider set to `ollama_local` (`qwen2.5:7b` @ `http://127.0.0.1:11434/v1`), live Ollama `0.40.22` chat SSE & structured extraction verified with zero API keys, `ZERO_ORPHANS`, `LOGS_SECRET_FREE` · **`240/240` Swift tests (`58` suites in `26.817s` sequential `--no-parallel`, `0` warnings)** · **`112/112` `pytest` (`12.68s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
+> **Last Verified Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Default (`ADR-073`) + Ollama-Distilled `BehaviourMLP v0.2.0` (`ADR-074`)** — Live `qwen2.5:7b` distillation & telemetry retraining promoted `v0.2.0` into `Application Support/ECHO/models/behaviour/v0.2.0` (`99.38%` val top-1, active in live `Echo.app` `/v1/health`) · **`240/240` Swift tests (`58` suites in `27.529s` sequential `--no-parallel`, `0` warnings)** · **`113/113` `pytest` (`13.55s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
 
 ---
 
@@ -13,7 +13,7 @@
 | [`PROJECT_MASTER.md`](PROJECT_MASTER.md) | Authoritative overview, baseline metrics, target architecture index, and governance rules. |
 | [`ROADMAP.md`](ROADMAP.md) | 16-phase / 64-milestone dependency roadmap (`PHASE-A`–`PHASE-P`) and completion statuses. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Dual-runtime (`Echo.app` Swift 6 + `echo_core` Python 3.12) modules, IPC, and storage boundaries. |
-| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-073`). |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-074`). |
 | [`CHANGELOG.md`](CHANGELOG.md) | Verified milestone changelog recording only tested and inspected implementations. |
 | [`BUG_TRACKER.md`](BUG_TRACKER.md) | Observed defects, root causes, regressions, and verified resolutions. |
 | [`TEST_HISTORY.md`](TEST_HISTORY.md) | Chronological build, Swift Testing, Ruff, pytest, codesign, and live smoke verification history. |

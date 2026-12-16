@@ -54,20 +54,57 @@ def resolve_shipped_models_root() -> Path:
     return Path(__file__).resolve().parents[2] / "models"
 
 
+def _parse_semver(version_name: str) -> tuple[int, int, int] | None:
+    cleaned = version_name.strip().lstrip("vV")
+    parts = cleaned.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        return (int(parts[0]), int(parts[1]), int(parts[2]))
+    except ValueError:
+        return None
+
+
+def _is_valid_bundle_dir(path: Path) -> bool:
+    return (
+        path.is_dir()
+        and (path / "manifest.json").is_file()
+        and (path / "model.pt").is_file()
+    )
+
+
 def resolve_default_model_bundle_dir(
     config: EchoCoreConfig | None = None,
     *,
-    model_version: str = "v0.1.0",
+    model_version: str | None = None,
 ) -> Path | None:
     """Locate a valid model bundle across `config.models_dir` first, then repo defaults."""
-    candidates: list[Path] = []
-    if config is not None and config.models_dir is not None:
-        candidates.append(config.models_dir / "behaviour" / model_version)
-    candidates.append(resolve_shipped_models_root() / "behaviour" / model_version)
+    if model_version is not None:
+        candidates: list[Path] = []
+        if config is not None and config.models_dir is not None:
+            candidates.append(config.models_dir / "behaviour" / model_version)
+        candidates.append(resolve_shipped_models_root() / "behaviour" / model_version)
+        for candidate in candidates:
+            if _is_valid_bundle_dir(candidate):
+                return candidate
+        return None
 
-    for candidate in candidates:
-        if (candidate / "manifest.json").is_file() and (candidate / "model.pt").is_file():
-            return candidate
+    roots: list[Path] = []
+    if config is not None and config.models_dir is not None:
+        roots.append(config.models_dir / "behaviour")
+    roots.append(resolve_shipped_models_root() / "behaviour")
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+        versioned: list[tuple[tuple[int, int, int], Path]] = []
+        for entry in root.iterdir():
+            parsed = _parse_semver(entry.name)
+            if parsed is not None and _is_valid_bundle_dir(entry):
+                versioned.append((parsed, entry))
+        if versioned:
+            versioned.sort(key=lambda item: item[0], reverse=True)
+            return versioned[0][1]
     return None
 
 

@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0` commit `fc95e01`) + Post-v1.0 Local Ollama Default (`ADR-073`)** — Keyless `ollama_local` (`qwen2.5:7b` @ `http://127.0.0.1:11434/v1`), live SSE chat & structured extraction verified with Ollama `0.40.22`, **`240/240` Swift tests across `58` suites in `26.817s` sequential `--no-parallel`**, `0` Swift warnings, **`112/112` `pytest` in `12.68s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Default (`ADR-073`) + Ollama-Distilled `BehaviourMLP v0.2.0` (`ADR-074`)** — Live `qwen2.5:7b` distillation & telemetry retraining promoted `v0.2.0` (`99.38%` val top-1, active in `Echo.app` `/v1/health`), **`240/240` Swift tests across `58` suites in `27.529s` sequential `--no-parallel`**, `0` Swift warnings, **`113/113` `pytest` in `13.55s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-16 — Post-v1.0 Stage 2: Ollama Teacher Distillation & `BehaviourMLP v0.2.0` (`ADR-074`)
+- **Goal:** Build a zero-API local training pipeline using `qwen2.5:7b` Ollama + real desktop telemetry (`ReplayDatasetBuilder`) to train and promote `BehaviourMLP v0.2.0` (`ADR-074`).
+- **Files Created:** `backend/echo_core/behaviour_nn/distill.py`, `backend/tests/test_ollama_teacher_and_retraining.py`.
+- **Files Modified:** `backend/echo_core/behaviour_nn/{__init__.py,bundle.py,service.py}`, `Documentation/*`, `docs/*` + `ADR-074`.
+- **Verification:** Live `qwen2.5:7b` distillation promoted `~/Library/Application Support/ECHO/models/behaviour/v0.2.0` (`23` accepted samples, `1` unsafe teacher label rejected pre-training, `99.375%` val top-1, `93.75%` golden top-1, `ECE 0.010276`); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`240/240` Swift tests across `58` suites in `27.529s`**, `0` Swift warnings, Ruff `All checks passed!`, **`113/113` `pytest` in `13.55s`**, `Build of product 'EchoApp' complete! (5.17s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` `/v1/health` verified `behaviour_nn version=v0.2.0`.
 
 ### 2026-12-16 — Post-v1.0: Keyless Local Ollama Default (`qwen2.5:7b`, `ADR-073`)
 - **Goal:** Eliminate API key prompts on clean launch by defaulting ECHO to local Ollama (`ollama_local`, `qwen2.5:7b`, `http://127.0.0.1:11434/v1`) and verify live offline inference end-to-end (`ADR-073`).

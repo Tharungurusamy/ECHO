@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 Stage 2 — Ollama Teacher Distillation & `BehaviourMLP v0.2.0` (`2026-12-16`)
+- **Added:** `backend/echo_core/behaviour_nn/distill.py` (`OllamaBehaviourTeacher`, `collect_replay_teacher_samples`, `build_distilled_dataset_bundle`, `retrain_and_promote_bundle`, CLI entrypoint) and `backend/tests/test_ollama_teacher_and_retraining.py`.
+- **Modified:** Updated `bundle.py` & `service.py` to auto-select highest verified semver bundle under `config.models_dir/behaviour/` while keeping shipped `v0.1.0` immutable; re-exported APIs in `__init__.py` (`ADR-074`).
+- **Verified:** Live `qwen2.5:7b` distillation promoted `BehaviourMLP v0.2.0` (`99.375%` val top-1, `93.75%` golden top-1, `ECE 0.010276`); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `240/240` Swift tests in `27.529s`, `0` warnings, Ruff clean, `113/113` `pytest` in `13.55s`, `CODESIGN_STRICT_OK`); live `Echo.app` `/v1/health` verified `behaviour_nn version=v0.2.0`.
+
 ## Post-v1.0 — Keyless Local Ollama Default (`qwen2.5:7b`, `2026-12-16`)
 - **Modified:** Switched clean-launch cognitive defaults to `ollama_local` (`qwen2.5:7b` for both `fast` and `reasoning` @ `http://127.0.0.1:11434/v1`) across `EchoSettings.swift`, `KeychainStore.swift`, `SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`, and `backend/echo_core/cognitive/types.py`; updated `Tests/EchoAppTests/EchoAppTests.swift` for keyless `.ollamaLocal` sync and cloud Keychain tests (`ADR-073`).
 - **Verified:** Installed macOS `Ollama 0.40.22` + pulled `qwen2.5:7b`; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `240/240` Swift tests across `58` suites in `26.817s`, `0` Swift warnings, Ruff `All checks passed!`, `112/112` `pytest` in `12.68s`, `Build of product 'EchoApp' complete! (5.10s)`, `CODESIGN_STRICT_OK`); live `dist/Echo.app` verified Ollama health (`network_verified`, `has_api_key=false`), SSE chat (`1976.98 ms`), structured extraction, `ZERO_ORPHANS`, `LOGS_SECRET_FREE`.

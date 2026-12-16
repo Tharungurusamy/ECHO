@@ -554,3 +554,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Changed clean-launch defaults in `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoPlatform/Security/KeychainStore.swift`, `Sources/EchoApp/UI/SettingsViewModel.swift`, `Sources/EchoApp/AppDelegate.swift`, and `backend/echo_core/cognitive/types.py` to `ollama_local` with `qwen2.5:7b` for both `fast` and `reasoning` tiers (`http://127.0.0.1:11434/v1`), surfacing the local endpoint & zero-key status note in `SettingsView.swift`.
   - Updated `Tests/EchoAppTests/EchoAppTests.swift` to verify keyless default `.ollamaLocal` sync (`status == "ready"`, `hasApiKey == false`) alongside cloud Keychain isolation.
 - **Consequences:** Fresh ECHO launches run chat, streaming SSE, and structured extraction completely offline with local Ollama and zero cloud API keys required, while optional cloud providers remain selectable in Settings.
+
+---
+
+## ADR-074: Ollama Teacher Distillation, Telemetry Replay Retraining & `BehaviourMLP v0.2.0` (`Post-v1.0 Stage 2`, `2026-12-16`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Context:** ECHO's baseline `BehaviourMLP v0.1.0` was trained strictly on synthetic bootstrap data (`E1`–`E3`), and the user requested offline model training powered by local Ollama + desktop telemetry without external APIs.
+- **Decision:**
+  - Implemented `backend/echo_core/behaviour_nn/distill.py` (`OllamaBehaviourTeacher`, `generate_teacher_scenarios`, `collect_replay_teacher_samples`, `build_distilled_dataset_bundle`, `retrain_and_promote_bundle`, CLI `python -m echo_core.behaviour_nn.distill`) validating every local `qwen2.5:7b` decision against `BEHAVIOUR_CLASSES_V1` + `feasible_actions_for_state` (Stage 1–2 feasibility mask), merging safe positive-reward `ReplayDatasetBuilder` telemetry, training with early stopping + LBFGS calibration (`<15K` params), and promoting `v0.2.0` into `~/Library/Application Support/ECHO/models/behaviour/v0.2.0/` only when safety & validation gates pass.
+  - Updated `resolve_default_model_bundle_dir` (`bundle.py`) and `BehaviourNNService.from_config` (`service.py`) to auto-select the highest verified semver bundle under `config.models_dir/behaviour` while leaving immutable shipped `backend/models/behaviour/v0.1.0/` untouched as fallback.
+  - Added automated suite `backend/tests/test_ollama_teacher_and_retraining.py` and executed live `qwen2.5:7b` distillation (`23` accepted teacher samples + `1` unsafe teacher decision rejected pre-training, `val top1 = 99.375%`, `golden top1 = 93.75%`, `ECE = 0.010276`).
+- **Consequences:** ECHO now learns offline from local Ollama (`qwen2.5:7b`) + user telemetry into versioned runtime bundles (`v0.2.0` active in `Echo.app` `/v1/health`) with zero regression to shipped `v0.1.0` test baselines.
