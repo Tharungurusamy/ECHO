@@ -58,7 +58,9 @@ from echo_core.cognitive.types import (
     friendly_error_message,
 )
 from echo_core.config import EchoCoreConfig
+from echo_core.evaluation import run_deep_learning_bench
 from echo_core.learning import (
+    ContinualLearningCoordinator,
     DesktopFeedbackInput,
     FeedbackEvent,
     FeedbackInterpreter,
@@ -138,6 +140,9 @@ from echo_core.server.schemas import (
     CognitiveChatRequest,
     CognitiveConfigRequest,
     CognitiveHealthResponse,
+    DLBenchResponse,
+    DLContinualRunRequest,
+    DLContinualRunResponse,
     ErrorDetail,
     ErrorEnvelope,
     HealthResponse,
@@ -365,6 +370,12 @@ def create_app(
         repository=memory_repository,
         preference_memory=preference_memory,
     )
+    continual_coordinator = ContinualLearningCoordinator(
+        config=config,
+        database=resolved_db,
+        learning_store=learning_store,
+        task_store=task_store,
+    )
 
     resolved_nn: BehaviourNNService | None = behaviour_service
     nn_load_error: str | None = None
@@ -423,6 +434,7 @@ def create_app(
         app.state.voice_service = resolved_voice_service
         app.state.tts_service = resolved_tts_service
         app.state.policy_delta_engine = policy_delta_engine
+        app.state.continual_coordinator = continual_coordinator
         app.state.started_monotonic = time.monotonic()
         app.state.shutting_down = False
         app.state.shutdown_reason = None
@@ -2910,6 +2922,45 @@ def create_app(
             latency_ms=round((time.perf_counter() - t0) * 1000.0, 4),
             bundle_version="heuristic",
         )
+
+    @app.get("/v1/dl/bench", response_model=DLBenchResponse)
+    async def dl_bench_endpoint(fast: bool = True) -> DLBenchResponse:
+        report = await asyncio.to_thread(run_deep_learning_bench, config, fast=fast)
+        return DLBenchResponse(
+            generated_at_iso=report.generated_at_iso,
+            fast_mode=report.fast_mode,
+            total_eval_seconds=report.total_eval_seconds,
+            all_gates_passed=report.all_gates_passed,
+            failed_gates=report.failed_gates,
+            behaviour=report.behaviour.model_dump(),
+            rag=report.rag.model_dump() if report.rag is not None else None,
+            intent_router=(
+                report.intent_router.model_dump()
+                if report.intent_router is not None
+                else None
+            ),
+        )
+
+    @app.post("/v1/dl/continual/run", response_model=DLContinualRunResponse)
+    async def dl_continual_run_endpoint(
+        request: Request,
+        payload: DLContinualRunRequest | None = Body(default=None),
+    ) -> DLContinualRunResponse:
+        nonlocal resolved_intent_router
+        req = payload or DLContinualRunRequest()
+        result = await asyncio.to_thread(
+            continual_coordinator.run_cycle,
+            fine_tune_router=req.fine_tune_router,
+            epochs=req.epochs,
+        )
+        if result.router_promoted:
+            reloaded = NeuralRouterService.from_config(config)
+            if reloaded is not None:
+                resolved_intent_router = reloaded
+                request.app.state.intent_router = reloaded
+                agent_planner.neural_router = reloaded
+                rag_query_router._neural_router = reloaded
+        return DLContinualRunResponse(**result.model_dump())
 
     @app.websocket("/v1/events")
     async def events_websocket(websocket: WebSocket) -> None:

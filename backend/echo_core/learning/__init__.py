@@ -1,5 +1,9 @@
 """ECHO Rapid Learning: feedback classification, audit log & PolicyDeltaEngine (`PHASE-J`)."""
 
+from echo_core.learning.continual import (
+    ContinualCycleResult,
+    ContinualLearningCoordinator,
+)
 from echo_core.learning.interpreter import (
     FeedbackInterpreter,
     classify_feedback_type,
@@ -40,6 +44,8 @@ __all__ = [
     "VALID_FEEDBACK_TYPES",
     "VALID_TARGET_DOMAINS",
     "ClassifierMethod",
+    "ContinualCycleResult",
+    "ContinualLearningCoordinator",
     "DesktopFeedbackInput",
     "FeedbackEvent",
     "FeedbackInterpreter",

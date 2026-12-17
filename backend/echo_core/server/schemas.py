@@ -1059,3 +1059,43 @@ class RouteClassifyResponse(BaseModel):
     bundle_version: str
     probabilities: dict[str, float] = Field(default_factory=dict)
 
+
+class DLContinualRunRequest(BaseModel):
+    """Request payload for `POST /v1/dl/continual/run` (`Stage DL-4`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fine_tune_router: bool = True
+    epochs: int = Field(default=3, ge=1, le=8)
+
+
+class DLContinualRunResponse(BaseModel):
+    """Result payload returned by `POST /v1/dl/continual/run` (`Stage DL-4`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    bandit_updates_applied: int
+    bandit_checkpoint_path: str | None = None
+    router_replay_samples: int
+    router_promoted: bool
+    previous_router_version: str | None = None
+    new_router_version: str | None = None
+    rejected_reasons: list[str] = Field(default_factory=list)
+    before_metrics: dict[str, Any] = Field(default_factory=dict)
+    after_metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class DLBenchResponse(BaseModel):
+    """Unified offline Stage DL-4 bench summary across DL-1..DL-3."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    generated_at_iso: str
+    fast_mode: bool
+    total_eval_seconds: float
+    all_gates_passed: bool
+    failed_gates: list[str] = Field(default_factory=list)
+    behaviour: dict[str, Any]
+    rag: dict[str, Any] | None = None
+    intent_router: dict[str, Any] | None = None
+

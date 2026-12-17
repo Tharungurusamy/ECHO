@@ -2540,3 +2540,60 @@ public struct BridgeRouteClassifyResponse: Codable, Equatable, Sendable {
         case bundleVersion = "bundle_version"
     }
 }
+
+public struct BridgeDLBenchResponse: Codable, Equatable, Sendable {
+    public let generatedAtIso: String
+    public let fastMode: Bool
+    public let totalEvalSeconds: Double
+    public let allGatesPassed: Bool
+    public let failedGates: [String]
+    public let behaviour: [String: BridgeJSONValue]
+    public let rag: [String: BridgeJSONValue]?
+    public let intentRouter: [String: BridgeJSONValue]?
+
+    enum CodingKeys: String, CodingKey {
+        case generatedAtIso = "generated_at_iso"
+        case fastMode = "fast_mode"
+        case totalEvalSeconds = "total_eval_seconds"
+        case allGatesPassed = "all_gates_passed"
+        case failedGates = "failed_gates"
+        case behaviour
+        case rag
+        case intentRouter = "intent_router"
+    }
+}
+
+public struct BridgeDLContinualRequest: Codable, Equatable, Sendable {
+    public let fineTuneRouter: Bool
+    public let epochs: Int
+
+    enum CodingKeys: String, CodingKey {
+        case fineTuneRouter = "fine_tune_router"
+        case epochs
+    }
+
+    public init(fineTuneRouter: Bool = true, epochs: Int = 3) {
+        self.fineTuneRouter = fineTuneRouter
+        self.epochs = epochs
+    }
+}
+
+public struct BridgeDLContinualResponse: Codable, Equatable, Sendable {
+    public let banditUpdatesApplied: Int
+    public let banditCheckpointPath: String?
+    public let routerReplaySamples: Int
+    public let routerPromoted: Bool
+    public let previousRouterVersion: String?
+    public let newRouterVersion: String?
+    public let rejectedReasons: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case banditUpdatesApplied = "bandit_updates_applied"
+        case banditCheckpointPath = "bandit_checkpoint_path"
+        case routerReplaySamples = "router_replay_samples"
+        case routerPromoted = "router_promoted"
+        case previousRouterVersion = "previous_router_version"
+        case newRouterVersion = "new_router_version"
+        case rejectedReasons = "rejected_reasons"
+    }
+}

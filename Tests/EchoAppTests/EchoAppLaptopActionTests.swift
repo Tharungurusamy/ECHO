@@ -261,4 +261,40 @@ struct EchoAppLaptopActionTests {
         #expect(decoded.actionGoal == "any pdfs in downloads?")
         #expect(decoded.bundleVersion == "v1.0.0")
     }
+
+    @Test("BridgeDLBenchResponse and BridgeDLContinualResponse decode DL-4 wire JSON")
+    func bridgeDL4ResponsesDecodeCleanly() throws {
+        let benchJSON = """
+        {
+          "generated_at_iso": "2026-12-17T14:35:08Z",
+          "fast_mode": true,
+          "total_eval_seconds": 1.024,
+          "all_gates_passed": true,
+          "failed_gates": [],
+          "behaviour": {"bundle_version": "v0.3.0", "val_top1_accuracy": 0.972},
+          "rag": {"bundle_version": "v1.0.0", "neural_recall_at_5": 0.9583},
+          "intent_router": {"bundle_version": "v1.0.0", "neural_latency_p95_ms": 0.2781}
+        }
+        """
+        let bench = try JSONDecoder().decode(BridgeDLBenchResponse.self, from: Data(benchJSON.utf8))
+        #expect(bench.allGatesPassed == true)
+        #expect(bench.failedGates.isEmpty)
+        #expect(bench.fastMode == true)
+
+        let contJSON = """
+        {
+          "bandit_updates_applied": 2,
+          "bandit_checkpoint_path": "/tmp/neural_ucb_v0.3.0.pt",
+          "router_replay_samples": 4,
+          "router_promoted": true,
+          "previous_router_version": "v1.0.0",
+          "new_router_version": "v1.0.1",
+          "rejected_reasons": []
+        }
+        """
+        let cont = try JSONDecoder().decode(BridgeDLContinualResponse.self, from: Data(contJSON.utf8))
+        #expect(cont.banditUpdatesApplied == 2)
+        #expect(cont.routerPromoted == true)
+        #expect(cont.newRouterVersion == "v1.0.1")
+    }
 }

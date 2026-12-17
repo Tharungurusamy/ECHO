@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 Stage DL-4 — Continual Replay Learning & Offline DL Bench (`2026-12-17`)
+- **Added:** `backend/echo_core/evaluation/{__init__.py,dl_bench.py}` (`run_deep_learning_bench`), `backend/echo_core/learning/continual.py` (`ContinualLearningCoordinator` with bounded `NeuralUCBBandit` adaptation & `>=80%`-anchor rehearsal fine-tuning + safety/golden/latency non-regression gates), and `backend/tests/test_dl4_continual_learning_and_bench.py`.
+- **Modified:** Exported `ContinualLearningCoordinator` (`learning/__init__.py`); added `GET /v1/dl/bench` & `POST /v1/dl/continual/run` with hot-reload (`schemas.py`, `app.py`); added `BridgeDLBenchResponse`, `BridgeDLContinualRequest`/`Response`, `fetchDLBenchmark`, `runContinualLearning` (`BridgeDTOs.swift`, `UDSClient.swift`) + Swift Codable tests (`EchoAppLaptopActionTests.swift`) (`ADR-082`).
+- **Verified:** Unified DL bench `all_gates_passed = true` (`0.955s` live / `1.024s` CLI); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `247/247` Swift tests in `26.608s`, `0` warnings, Ruff clean, `129/129` `pytest` in `59.85s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 6977`) verified `/v1/dl/bench` & `/v1/dl/continual/run`.
+
 ## Post-v1.0 Stage DL-3 — Fast Neural Intent, Tool & Slot Router (`2026-12-17`)
 - **Added:** `backend/echo_core/routing/{__init__.py,corpus.py,model.py,slots.py,bundle.py,service.py,train_dl3.py}` (`15,600` train / `1,800` val / `32` golden utterances, `1,736,775`-param PyTorch multi-task `NeuralIntentRouterNet`, allowlist-strict slot & follow-up resolver, SHA-256 verified bundle loader) and `backend/tests/test_dl3_neural_intent_router.py`.
 - **Modified:** Wired `NeuralRouterService` into `Planner` (`planner.py`), `RagQueryRouter` (`rag/router.py`), `POST /v1/routing/classify` + `/v1/health` (`schemas.py`, `app.py`), `EchoBridge` (`BridgeDTOs.swift`, `UDSClient.swift`), `ChatPopoverViewModel.swift` & `AppDelegate.swift`, plus Swift tests in `EchoAppLaptopActionTests.swift` (`ADR-081`).

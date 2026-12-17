@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Neural RAG `v1.0.0` + Neural Intent Router `v1.0.0` (`ADR-073`–`ADR-081`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `100%` golden / `0` violations), `NeuralSemanticBiEncoder` + `NeuralCrossEncoderReranker` (`100%` val pair acc, `Recall@5 = 95.8%`, `MRR = 0.809`), `NeuralIntentRouterNet v1.0.0` (`94.61%` val acc vs `23.5%` baseline, `100%` safety, `0.2687 ms` p95), **`246/246` Swift tests across `59` suites in `26.555s` sequential `--no-parallel`**, `0` Swift warnings, **`128/128` `pytest` in `47.74s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + Complete Deep Learning Stack `DL-1`–`DL-4` (`ADR-073`–`ADR-082`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`0.0783 ms`), `NeuralUCB`, Neural RAG `v1.0.0` (`Recall@5 = 95.8%`, `MRR = 0.809`), `NeuralIntentRouterNet v1.0.0` (`94.61%` val acc vs `23.5%` baseline, `100%` safety, `0.2687 ms` p95), and Continual Replay + Offline Bench (`all_gates_passed = true`), **`247/247` Swift tests across `59` suites in `26.608s` sequential `--no-parallel`**, `0` Swift warnings, **`129/129` `pytest` in `59.85s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-17 — Post-v1.0 Stage `DL-4`: Continual Replay Learning & Unified Offline DL Bench (`ADR-082`)
+- **Goal:** Complete the 4-stage Deep Learning roadmap with a unified offline gate bench across `DL-1..DL-3` plus feedback/task-driven gated continual learning (`NeuralUCBBandit` updates + `>=80%`-anchor rehearsal fine-tuning with non-regression rollback guards) (`ADR-082`).
+- **Files Created:** `backend/echo_core/evaluation/{__init__.py,dl_bench.py}`, `backend/echo_core/learning/continual.py`, `backend/tests/test_dl4_continual_learning_and_bench.py`.
+- **Files Modified:** `backend/echo_core/learning/__init__.py`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-082`.
+- **Verification:** Unified offline bench passed all gates (`all_gates_passed = true` in `0.955s` live / `1.024s` CLI); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`247/247` Swift tests in `59` suites (`26.608s`)**, `0` warnings, Ruff clean, **`129/129` `pytest` (`59.85s`)**, `Build complete (4.97s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` (`PID 6977`) verified `/v1/dl/bench` & `/v1/dl/continual/run`.
 
 ### 2026-12-17 — Post-v1.0 Stage `DL-3`: Fast Neural Intent, Tool & Slot Router (`ADR-081`)
 - **Goal:** Replace rigid regex/string desktop routing with a sub-`5 ms` PyTorch multi-task `NeuralIntentRouterNet` (`1,736,775` params) + allowlist-strict slot extractor trained on `15,600` train / `1,800` disjoint-phrasing val / `32` golden utterances (`ADR-081`).

@@ -731,6 +731,32 @@ public final class UDSClient: Sendable {
         )
     }
 
+    /// Runs the unified Stage DL-4 offline Deep Learning bench across DL-1..DL-3 over UDS.
+    public func fetchDLBenchmark(
+        fast: Bool = true,
+        timeout: TimeInterval? = nil
+    ) async throws -> BridgeDLBenchResponse {
+        try await sendJSON(
+            method: "GET",
+            path: "/v1/dl/bench?fast=\(fast ? "true" : "false")",
+            body: Optional<BridgeShutdownRequest>.none,
+            timeout: timeout ?? 30.0
+        )
+    }
+
+    /// Triggers a gated continual learning replay & non-regression cycle (`Stage DL-4`).
+    public func runContinualLearning(
+        _ request: BridgeDLContinualRequest = BridgeDLContinualRequest(),
+        timeout: TimeInterval? = nil
+    ) async throws -> BridgeDLContinualResponse {
+        try await sendJSON(
+            method: "POST",
+            path: "/v1/dl/continual/run",
+            body: request,
+            timeout: timeout ?? 60.0
+        )
+    }
+
     /// Cancels an active or approval-waiting agent task cleanly over UDS (`PHASE-N N3`).
     public func cancelAgentTask(
         taskId: String,
