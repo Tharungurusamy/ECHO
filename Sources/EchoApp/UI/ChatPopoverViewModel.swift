@@ -57,6 +57,10 @@ public final class ChatPopoverViewModel {
     public typealias StreamHandler = @Sendable (BridgeCognitiveChatRequest) -> AsyncThrowingStream<BridgeCognitiveSSEEvent, Error>
     public typealias CancelHandler = @Sendable (String) async throws -> BridgeCognitiveCancelResponse
     public typealias AgentTaskHandler = @Sendable (String) async throws -> String
+    public typealias IntentClassifierHandler = @Sendable (
+        _ text: String,
+        _ recentTurns: [ChatConversationTurn]
+    ) async -> String?
     public typealias PhaseChangeHandler = @MainActor (ChatConversationPhase, CGFloat?) -> Void
     public typealias VoiceToggleHandler = @MainActor () async -> Void
     public typealias SpeakSentenceHandler = @MainActor (String) -> Void
@@ -103,6 +107,7 @@ public final class ChatPopoverViewModel {
     private let streamHandler: StreamHandler
     private let cancelHandler: CancelHandler
     private let agentTaskHandler: AgentTaskHandler?
+    private let intentClassifier: IntentClassifierHandler?
     private let onPhaseChanged: PhaseChangeHandler
     private let systemPromptProvider: @MainActor () -> String?
     private let onTurnsChanged: @MainActor ([ChatConversationTurn]) -> Void
@@ -121,6 +126,7 @@ public final class ChatPopoverViewModel {
         streamHandler: @escaping StreamHandler,
         cancelHandler: @escaping CancelHandler,
         agentTaskHandler: AgentTaskHandler? = nil,
+        intentClassifier: IntentClassifierHandler? = nil,
         onPhaseChanged: @escaping PhaseChangeHandler = { _, _ in },
         systemPromptProvider: @escaping @MainActor () -> String? = { nil },
         onTurnsChanged: @escaping @MainActor ([ChatConversationTurn]) -> Void = { _ in },
@@ -136,6 +142,7 @@ public final class ChatPopoverViewModel {
         self.streamHandler = streamHandler
         self.cancelHandler = cancelHandler
         self.agentTaskHandler = agentTaskHandler
+        self.intentClassifier = intentClassifier
         self.onPhaseChanged = onPhaseChanged
         self.systemPromptProvider = systemPromptProvider
         self.onTurnsChanged = onTurnsChanged
@@ -455,8 +462,32 @@ public final class ChatPopoverViewModel {
             systemPrompt: systemPromptProvider()
         )
 
+        let priorTurnsSnapshot = Array(turns.dropLast(2).suffix(4))
+        let resolvedAgentHandler = agentTaskHandler
+        let resolvedClassifier = intentClassifier
+
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
+            if let actionHandler = resolvedAgentHandler,
+               let classifier = resolvedClassifier,
+               let neuralGoal = await classifier(trimmed, priorTurnsSnapshot) {
+                guard !Task.isCancelled, self.activeRequestId == requestId else {
+                    return
+                }
+                let agentRequestId = "agent_\(UUID().uuidString.lowercased())"
+                self.activeRequestId = agentRequestId
+                if let idx = self.turns.firstIndex(where: { $0.id == assistantTurnId }) {
+                    self.turns[idx].isActionTurn = true
+                    self.onTurnsChanged(self.turns)
+                }
+                await self.consumeAgentAction(
+                    goal: neuralGoal,
+                    requestId: agentRequestId,
+                    assistantTurnId: assistantTurnId,
+                    handler: actionHandler
+                )
+                return
+            }
             await self.consumeStream(request: request, requestId: requestId, assistantTurnId: assistantTurnId)
         }
         activeStreamTask = task

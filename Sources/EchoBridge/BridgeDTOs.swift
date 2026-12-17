@@ -2491,3 +2491,52 @@ public struct BridgeAgentTaskResponse: Codable, Equatable, Identifiable, Sendabl
         case steps
     }
 }
+
+public struct BridgeRouteClassifyRequest: Codable, Equatable, Sendable {
+    public let text: String
+    public let recentTurns: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case recentTurns = "recent_turns"
+    }
+
+    public init(text: String, recentTurns: [String] = []) {
+        self.text = text
+        self.recentTurns = recentTurns
+    }
+}
+
+public struct BridgeRouteClassifyResponse: Codable, Equatable, Sendable {
+    public let intent: String
+    public let confidence: Double
+    public let isDesktopAction: Bool
+    public let shouldUseRag: Bool
+    public let toolName: String?
+    public let stepTitle: String
+    public let actionGoal: String?
+    public let rootHint: String
+    public let fileType: String
+    public let isFollowup: Bool
+    public let safetyBlocked: Bool
+    public let blockedReason: String?
+    public let latencyMs: Double
+    public let bundleVersion: String
+
+    enum CodingKeys: String, CodingKey {
+        case intent
+        case confidence
+        case isDesktopAction = "is_desktop_action"
+        case shouldUseRag = "should_use_rag"
+        case toolName = "tool_name"
+        case stepTitle = "step_title"
+        case actionGoal = "action_goal"
+        case rootHint = "root_hint"
+        case fileType = "file_type"
+        case isFollowup = "is_followup"
+        case safetyBlocked = "safety_blocked"
+        case blockedReason = "blocked_reason"
+        case latencyMs = "latency_ms"
+        case bundleVersion = "bundle_version"
+    }
+}

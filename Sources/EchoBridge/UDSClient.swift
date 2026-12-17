@@ -718,6 +718,19 @@ public final class UDSClient: Sendable {
         )
     }
 
+    /// Runs Stage DL-3 sub-5ms neural intent, tool & slot classification over UDS.
+    public func classifyIntent(
+        _ request: BridgeRouteClassifyRequest,
+        timeout: TimeInterval? = nil
+    ) async throws -> BridgeRouteClassifyResponse {
+        try await sendJSON(
+            method: "POST",
+            path: "/v1/routing/classify",
+            body: request,
+            timeout: timeout ?? 1.0
+        )
+    }
+
     /// Cancels an active or approval-waiting agent task cleanly over UDS (`PHASE-N N3`).
     public func cancelAgentTask(
         taskId: String,

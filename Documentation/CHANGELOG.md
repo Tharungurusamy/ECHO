@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 Stage DL-3 — Fast Neural Intent, Tool & Slot Router (`2026-12-17`)
+- **Added:** `backend/echo_core/routing/{__init__.py,corpus.py,model.py,slots.py,bundle.py,service.py,train_dl3.py}` (`15,600` train / `1,800` val / `32` golden utterances, `1,736,775`-param PyTorch multi-task `NeuralIntentRouterNet`, allowlist-strict slot & follow-up resolver, SHA-256 verified bundle loader) and `backend/tests/test_dl3_neural_intent_router.py`.
+- **Modified:** Wired `NeuralRouterService` into `Planner` (`planner.py`), `RagQueryRouter` (`rag/router.py`), `POST /v1/routing/classify` + `/v1/health` (`schemas.py`, `app.py`), `EchoBridge` (`BridgeDTOs.swift`, `UDSClient.swift`), `ChatPopoverViewModel.swift` & `AppDelegate.swift`, plus Swift tests in `EchoAppLaptopActionTests.swift` (`ADR-081`).
+- **Verified:** Promoted `models/router/v1.0.0/` (`94.61%` val intent acc vs `23.5%` baseline, Desktop F1 `0.9529` vs `0.3701`, `100%` golden / `100%` safety, `0.2343 ms` mean / `0.2687 ms` p95); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `246/246` Swift tests in `26.555s`, `0` warnings, Ruff clean, `128/128` `pytest` in `47.74s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 6047`) verified `/v1/routing/classify`.
+
 ## Post-v1.0 Stage DL-2 — Neural RAG Bi-Encoder & Cross-Encoder Reranker (`2026-12-17`)
 - **Added:** `backend/echo_core/rag/corpus.py` (`build_semantic_retrieval_corpus`, `10,000` train / `1,400` val triplets), `backend/echo_core/rag/neural_models.py` (`NeuralSemanticBiEncoder`, `NeuralCrossEncoderReranker`, SHA-256 bundle verify/save), `backend/echo_core/rag/train_dl2.py`, and `backend/tests/test_dl2_neural_rag_and_corpus.py`.
 - **Modified:** Added optional `RerankerBackend` reranking to `HybridRetriever` (`retriever.py`), exported Stage `DL-2` APIs in `rag/__init__.py`, and wired auto-loading + `reindex_missing()` into `server/app.py` (`ADR-080`).

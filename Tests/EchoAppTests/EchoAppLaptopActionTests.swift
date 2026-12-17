@@ -169,4 +169,96 @@ struct EchoAppLaptopActionTests {
         #expect(box.cancelledIds.isEmpty)
         #expect(vm.turns.count == 1)
     }
+
+    @Test("ChatPopoverViewModel delegates unmatched natural requests via neural intentClassifier")
+    @MainActor
+    func neuralIntentClassifierRoutesAndFallsBackCleanly() async {
+        final class RouteBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _agentGoals: [String] = []
+            private var _chatPrompts: [String] = []
+            func addAgent(_ goal: String) { lock.lock(); _agentGoals.append(goal); lock.unlock() }
+            func addChat(_ text: String) { lock.lock(); _chatPrompts.append(text); lock.unlock() }
+            var agentGoals: [String] { lock.lock(); defer { lock.unlock() }; return _agentGoals }
+            var chatPrompts: [String] { lock.lock(); defer { lock.unlock() }; return _chatPrompts }
+        }
+        let box = RouteBox()
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { req in
+                if let last = req.messages.last?.content {
+                    box.addChat(last)
+                }
+                return AsyncThrowingStream { cont in
+                    cont.yield(.token(BridgeCognitiveTokenEvent(delta: "Actors isolate state.", index: 0)))
+                    cont.yield(.done(BridgeCognitiveDoneEvent(requestId: "r1", provider: "ollama_local", model: "qwen", finishReason: "stop", emittedChunks: 1, usage: nil)))
+                    cont.finish()
+                }
+            },
+            cancelHandler: { requestId in
+                BridgeCognitiveCancelResponse(accepted: true, requestId: requestId, status: "cancelled")
+            },
+            agentTaskHandler: { goal in
+                box.addAgent(goal)
+                return "Opened WhatsApp cleanly."
+            },
+            intentClassifier: { text, _ in
+                if text.lowercased().contains("pull up whatsap") {
+                    return "open WhatsApp"
+                }
+                return nil
+            }
+        )
+
+        vm.draftInput = "can u pull up whatsap?"
+        let firstTask = vm.submitMessage()
+        await firstTask?.value
+        #expect(box.agentGoals == ["open WhatsApp"])
+        #expect(vm.turns.last?.isActionTurn == true)
+        #expect(vm.turns.last?.content == "Opened WhatsApp cleanly.")
+
+        vm.draftInput = "explain swift actors"
+        let secondTask = vm.submitMessage()
+        await secondTask?.value
+        #expect(box.chatPrompts == ["explain swift actors"])
+        #expect(vm.turns.last?.isActionTurn == false)
+        #expect(vm.turns.last?.content == "Actors isolate state.")
+    }
+
+    @Test("BridgeRouteClassifyRequest and Response encode snake_case wire JSON")
+    func bridgeRouteClassifyCodableRoundTrip() throws {
+        let req = BridgeRouteClassifyRequest(text: "any pdfs in downloads?", recentTurns: ["hi"])
+        let reqData = try JSONEncoder().encode(req)
+        let reqObj = try #require(JSONSerialization.jsonObject(with: reqData) as? [String: Any])
+        #expect(reqObj["text"] as? String == "any pdfs in downloads?")
+        #expect(reqObj["recent_turns"] as? [String] == ["hi"])
+
+        let rawJSON = """
+        {
+          "intent": "fs_search",
+          "confidence": 0.96,
+          "is_desktop_action": true,
+          "should_use_rag": false,
+          "tool_name": "fs.search",
+          "step_title": "Search Downloads (*.pdf)",
+          "action_goal": "any pdfs in downloads?",
+          "root_hint": "downloads",
+          "file_type": "*.pdf",
+          "is_followup": false,
+          "safety_blocked": false,
+          "blocked_reason": null,
+          "latency_ms": 0.28,
+          "bundle_version": "v1.0.0"
+        }
+        """
+        let decoded = try JSONDecoder().decode(
+            BridgeRouteClassifyResponse.self,
+            from: Data(rawJSON.utf8)
+        )
+        #expect(decoded.intent == "fs_search")
+        #expect(decoded.isDesktopAction == true)
+        #expect(decoded.toolName == "fs.search")
+        #expect(decoded.actionGoal == "any pdfs in downloads?")
+        #expect(decoded.bundleVersion == "v1.0.0")
+    }
 }

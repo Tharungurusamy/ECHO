@@ -1027,3 +1027,35 @@ class BehaviourShadowSummaryResponse(BaseModel):
     agreement_rate: float
     recent: list[ShadowComparisonRecordResponse] = Field(default_factory=list)
 
+
+class RouteClassifyRequest(BaseModel):
+    """Request payload for `POST /v1/routing/classify` (`Stage DL-3`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=1000)
+    recent_turns: list[str] = Field(default_factory=list, max_length=8)
+
+
+class RouteClassifyResponse(BaseModel):
+    """Sub-5ms intent, tool & slot classification response (`Stage DL-3`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    intent: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    is_desktop_action: bool
+    should_use_rag: bool
+    tool_name: str | None = None
+    tool_args: dict[str, Any] = Field(default_factory=dict)
+    step_title: str = ""
+    action_goal: str | None = None
+    root_hint: str = "none"
+    file_type: str = "none"
+    is_followup: bool = False
+    safety_blocked: bool = False
+    blocked_reason: str | None = None
+    latency_ms: float = Field(ge=0.0)
+    bundle_version: str
+    probabilities: dict[str, float] = Field(default_factory=dict)
+

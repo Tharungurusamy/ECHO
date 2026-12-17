@@ -1846,6 +1846,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             return Self.formatHumanAgentOutcome(task)
         }
+        let resolvedIntentClassifier: ChatPopoverViewModel.IntentClassifierHandler?
+        if chatAgentTaskHandler == nil {
+            resolvedIntentClassifier = { @Sendable (text: String, recentTurns: [ChatConversationTurn]) async -> String? in
+                let recentTexts = recentTurns
+                    .map(\.content)
+                    .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                guard let result = try? await client.classifyIntent(
+                    BridgeRouteClassifyRequest(text: text, recentTurns: recentTexts),
+                    timeout: 0.25
+                ) else {
+                    return nil
+                }
+                guard !result.safetyBlocked,
+                      result.isDesktopAction,
+                      result.confidence >= 0.72,
+                      let goal = result.actionGoal,
+                      !goal.isEmpty else {
+                    return nil
+                }
+                return goal
+            }
+        } else {
+            resolvedIntentClassifier = nil
+        }
         let resolvedActivation: (NSPanel) -> Void
         if let chatPopoverActivationHandler {
             resolvedActivation = chatPopoverActivationHandler
@@ -1865,6 +1889,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     streamHandler: resolvedStream,
                     cancelHandler: resolvedCancel,
                     agentTaskHandler: resolvedAgentTask,
+                    intentClassifier: resolvedIntentClassifier,
                     onPhaseChanged: { [weak self] phase, intensity in
                         self?.syncBehaviorToChatPhase(phase, talkIntensity: intensity)
                     },

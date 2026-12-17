@@ -107,6 +107,11 @@ from echo_core.rag import (
     load_verified_rag_bundle,
     resolve_default_rag_bundle_dir,
 )
+from echo_core.routing import (
+    NeuralRouterService,
+    classify_heuristic_baseline,
+    extract_tool_slots,
+)
 from echo_core.security import (
     ApprovalDecisionError,
     ApprovalManager,
@@ -178,6 +183,8 @@ from echo_core.server.schemas import (
     RagStatsResponse,
     RankedBehaviourPrediction,
     RecalledMemoryItemResponse,
+    RouteClassifyRequest,
+    RouteClassifyResponse,
     SaveTaskProcedureRequest,
     ShadowComparisonRecordResponse,
     ShutdownRequest,
@@ -288,7 +295,12 @@ def create_app(
     rag_context_packer = RAGContextPacker()
     rag_registry = SourceRegistry(resolved_db)
     rag_pipeline = RagIngestionPipeline(rag_registry, dual_index=rag_dual_index)
-    rag_query_router = RagQueryRouter(rag_dual_index)
+    resolved_intent_router: NeuralRouterService | None = None
+    try:
+        resolved_intent_router = NeuralRouterService.from_config(config)
+    except Exception as exc:
+        logger.warning("Falling back to rule intent routing (%s)", exc)
+    rag_query_router = RagQueryRouter(rag_dual_index, neural_router=resolved_intent_router)
     learning_store = LearningAuditStore(resolved_db)
     feedback_interpreter = FeedbackInterpreter(router=resolved_cognitive)
     personality_engine = PersonalityEngine(resolved_db, preference_memory=preference_memory)
@@ -329,6 +341,7 @@ def create_app(
         registry=resolved_tool_registry,
         security_gate=resolved_security_gate,
         router=resolved_cognitive,
+        neural_router=resolved_intent_router,
     )
     execution_engine = ExecutionEngine(
         task_store=task_store,
@@ -395,6 +408,7 @@ def create_app(
         app.state.rag_registry = rag_registry
         app.state.rag_pipeline = rag_pipeline
         app.state.rag_query_router = rag_query_router
+        app.state.intent_router = resolved_intent_router
         app.state.learning_store = learning_store
         app.state.feedback_interpreter = feedback_interpreter
         app.state.personality_engine = personality_engine
@@ -620,6 +634,15 @@ def create_app(
                 cognitive_status,
                 SubsystemStatus(name="memory", status="ready", detail="types=5"),
                 rag_status,
+                SubsystemStatus(
+                    name="intent_router",
+                    status="ready" if resolved_intent_router is not None else "unconfigured",
+                    detail=(
+                        f"version={resolved_intent_router.version}"
+                        if resolved_intent_router is not None
+                        else "mode=heuristic"
+                    ),
+                ),
                 SubsystemStatus(
                     name="agent_runtime",
                     status="ready",
@@ -2835,6 +2858,58 @@ def create_app(
         loop.call_later(0.02, trigger, reason)
 
         return ShutdownResponse(accepted=True, status="shutting_down", reason=reason)
+
+    @app.post("/v1/routing/classify", response_model=RouteClassifyResponse)
+    async def routing_classify_endpoint(
+        payload: RouteClassifyRequest,
+    ) -> RouteClassifyResponse:
+        if resolved_intent_router is not None:
+            classified = resolved_intent_router.classify(
+                payload.text,
+                recent_turns=payload.recent_turns,
+                security_gate=resolved_security_gate,
+            )
+            return RouteClassifyResponse(
+                intent=classified.intent,
+                confidence=classified.confidence,
+                is_desktop_action=classified.is_desktop_action,
+                should_use_rag=classified.should_use_rag,
+                tool_name=classified.tool_name,
+                tool_args=classified.tool_args,
+                step_title=classified.step_title,
+                action_goal=classified.action_goal,
+                root_hint=classified.root_hint,
+                file_type=classified.file_type,
+                is_followup=classified.is_followup,
+                safety_blocked=classified.safety_blocked,
+                blocked_reason=classified.blocked_reason,
+                latency_ms=classified.latency_ms,
+                bundle_version=classified.bundle_version,
+                probabilities=classified.probabilities,
+            )
+        t0 = time.perf_counter()
+        ctx = payload.recent_turns[-1] if payload.recent_turns else ""
+        base_intent, base_desktop = classify_heuristic_baseline(payload.text, ctx)
+        slot_cand = extract_tool_slots(
+            utterance=payload.text,
+            intent=base_intent,
+            recent_turns=payload.recent_turns,
+            security_gate=resolved_security_gate,
+        )
+        return RouteClassifyResponse(
+            intent=base_intent,
+            confidence=0.85 if base_desktop else 0.70,
+            is_desktop_action=base_desktop and slot_cand.blocked_reason is None,
+            should_use_rag=False,
+            tool_name=slot_cand.tool_name,
+            tool_args=slot_cand.tool_args,
+            step_title=slot_cand.step_title,
+            action_goal=slot_cand.action_goal,
+            safety_blocked=slot_cand.blocked_reason is not None,
+            blocked_reason=slot_cand.blocked_reason,
+            latency_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            bundle_version="heuristic",
+        )
 
     @app.websocket("/v1/events")
     async def events_websocket(websocket: WebSocket) -> None:

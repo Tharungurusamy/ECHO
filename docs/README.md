@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Neural RAG `v1.0.0` (`ADR-073`–`ADR-080`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `100%` golden / `0` violations), `NeuralSemanticBiEncoder` + `NeuralCrossEncoderReranker` (`100%` val pair acc, `Recall@5 = 95.8%`, `MRR = 0.809`), **`244/244` Swift tests across `59` suites in `26.552s` sequential `--no-parallel`**, `0` Swift warnings, **`125/125` `pytest` in `41.58s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Neural RAG `v1.0.0` + Neural Intent Router `v1.0.0` (`ADR-073`–`ADR-081`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `100%` golden / `0` violations), `NeuralSemanticBiEncoder` + `NeuralCrossEncoderReranker` (`100%` val pair acc, `Recall@5 = 95.8%`, `MRR = 0.809`), `NeuralIntentRouterNet v1.0.0` (`94.61%` val acc vs `23.5%` baseline, `100%` safety, `0.2687 ms` p95), **`246/246` Swift tests across `59` suites in `26.555s` sequential `--no-parallel`**, `0` Swift warnings, **`128/128` `pytest` in `47.74s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-17 — Post-v1.0 Stage `DL-3`: Fast Neural Intent, Tool & Slot Router (`ADR-081`)
+- **Goal:** Replace rigid regex/string desktop routing with a sub-`5 ms` PyTorch multi-task `NeuralIntentRouterNet` (`1,736,775` params) + allowlist-strict slot extractor trained on `15,600` train / `1,800` disjoint-phrasing val / `32` golden utterances (`ADR-081`).
+- **Files Created:** `backend/echo_core/routing/{__init__.py,corpus.py,model.py,slots.py,bundle.py,service.py,train_dl3.py}`, `backend/tests/test_dl3_neural_intent_router.py`.
+- **Files Modified:** `backend/echo_core/agents/planner.py`, `backend/echo_core/rag/router.py`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/{AppDelegate.swift,UI/ChatPopoverViewModel.swift}`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-081`.
+- **Verification:** Promoted `models/router/v1.0.0/` (`94.61%` val acc vs `23.5%` baseline, Desktop F1 `0.9529` vs `0.3701`, `100%` golden / `100%` safety, `0.2343 ms` mean / `0.2687 ms` p95); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`246/246` Swift tests in `59` suites (`26.555s`)**, `0` warnings, Ruff clean, **`128/128` `pytest` (`47.74s`)**, `Build complete (5.07s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` (`PID 6047`) verified `intent_router v1.0.0`.
 
 ### 2026-12-17 — Post-v1.0 Stage `DL-2`: Neural RAG Bi-Encoder & Cross-Encoder Reranker (`ADR-080`)
 - **Goal:** Upgrade ECHO Hybrid RAG from non-learned `blake2b` subword projection to a Contrastive (`InfoNCE`) Bi-Encoder + 2-layer Cross-Attention Transformer Reranker trained on `10,000+` semantic triplets (`ADR-080`).

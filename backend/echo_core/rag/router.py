@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from echo_core.rag.dual_index import DualIndexStore
+
+if TYPE_CHECKING:
+    from echo_core.routing.service import NeuralRouterService
 
 RagRoutingMode = Literal["auto", "always", "off"]
 
@@ -69,8 +72,14 @@ class RagRoutingDecision:
 class RagQueryRouter:
     """Routes cognitive chat queries between grounded RAG retrieval and casual chat."""
 
-    def __init__(self, dual_index: DualIndexStore) -> None:
+    def __init__(
+        self,
+        dual_index: DualIndexStore,
+        *,
+        neural_router: NeuralRouterService | None = None,
+    ) -> None:
         self._dual_index = dual_index
+        self._neural_router = neural_router
 
     def decide(
         self,
@@ -118,6 +127,24 @@ class RagQueryRouter:
                 mode=mode,
                 reason="short_interjection",
             )
+
+        if self._neural_router is not None:
+            classified = self._neural_router.classify(cleaned)
+            if classified.intent == "rag_knowledge_query" and classified.confidence >= 0.72:
+                return RagRoutingDecision(
+                    should_use_rag=True,
+                    mode=mode,
+                    reason="neural_rag_knowledge_query",
+                )
+            if (
+                classified.intent in {"general_chat", "app_open", "browser_open_url"}
+                and classified.confidence >= 0.75
+            ):
+                return RagRoutingDecision(
+                    should_use_rag=False,
+                    mode=mode,
+                    reason="neural_non_rag_turn",
+                )
 
         return RagRoutingDecision(should_use_rag=True, mode=mode, reason="knowledge_query")
 

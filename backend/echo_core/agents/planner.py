@@ -10,6 +10,7 @@ from typing import Any
 
 from echo_core.cognitive.router import ModelTierRouter
 from echo_core.cognitive.types import ChatMessage, ChatRole, LLMRequestConfig, ModelTier
+from echo_core.routing.service import NeuralRouterService
 from echo_core.security.gate import SecurityGate, SecurityGateError
 from echo_core.tools.builtin import DEFAULT_ALLOWED_APPS, resolve_allowed_app_name
 from echo_core.tools.registry import ToolRegistry, ToolRegistryError, ToolSpec
@@ -90,11 +91,13 @@ class Planner:
         registry: ToolRegistry,
         security_gate: SecurityGate,
         router: ModelTierRouter | None = None,
+        neural_router: NeuralRouterService | None = None,
         max_steps: int = 8,
     ) -> None:
         self.registry = registry
         self.security_gate = security_gate
         self.router = router
+        self.neural_router = neural_router
         self.selector = ToolSelector(registry)
         self.max_steps = max(1, min(int(max_steps), 20))
 
@@ -140,6 +143,48 @@ class Planner:
                     rationale=f"Direct allowlisted app launch: {direct_app}.",
                     used_llm=False,
                 )
+
+        if self.neural_router is not None and not any(
+            sep in cleaned_goal.lower() for sep in (" and ", " then ", ", ")
+        ):
+            decision = self.neural_router.classify(
+                cleaned_goal,
+                security_gate=self.security_gate,
+            )
+            if decision.safety_blocked and decision.blocked_reason is not None:
+                raise PlannerError(
+                    decision.blocked_reason,
+                    f"Blocked desktop goal by Stage DL-3 safety gate ({decision.blocked_reason}).",
+                )
+            if (
+                decision.is_desktop_action
+                and decision.tool_name is not None
+                and self.registry.contains(decision.tool_name)
+            ):
+                try:
+                    spec = self.registry.get(decision.tool_name)
+                    if max_risk_tier is None or spec.risk_tier <= max_risk_tier:
+                        neural_steps = self._validate_steps(
+                            [
+                                PlannedStep(
+                                    title=decision.step_title or f"Run {decision.tool_name}",
+                                    tool_name=decision.tool_name,
+                                    tool_args=decision.tool_args,
+                                )
+                            ]
+                        )
+                        return TaskPlan(
+                            goal=cleaned_goal,
+                            steps=neural_steps,
+                            rationale=(
+                                f"Neural intent router ({decision.bundle_version}, "
+                                f"p={decision.confidence:.2f}, "
+                                f"{decision.latency_ms:.2f}ms): {decision.intent}."
+                            ),
+                            used_llm=False,
+                        )
+                except PlannerError:
+                    pass
 
         if self.router is None:
             raise PlannerError(
