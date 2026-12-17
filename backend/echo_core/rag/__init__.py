@@ -7,6 +7,11 @@ from echo_core.rag.citations import (
     RAGContextPacker,
     format_citation_snippet,
 )
+from echo_core.rag.corpus import (
+    RetrievalCorpusBundle,
+    RetrievalTriplet,
+    build_semantic_retrieval_corpus,
+)
 from echo_core.rag.dual_index import (
     DualIndexStats,
     DualIndexStore,
@@ -37,6 +42,17 @@ from echo_core.rag.evaluation import (
     RagEvalCase,
     RagEvalReport,
     RagEvaluator,
+)
+from echo_core.rag.neural_models import (
+    NeuralBiEncoderBackend,
+    NeuralCrossEncoderReranker,
+    NeuralCrossEncoderRerankerService,
+    NeuralSemanticBiEncoder,
+    RagNeuralManifest,
+    RerankerBackend,
+    load_verified_rag_bundle,
+    resolve_default_rag_bundle_dir,
+    save_rag_neural_bundle,
 )
 from echo_core.rag.normalizer import (
     compute_sha256_bytes,
@@ -95,6 +111,10 @@ __all__ = [
     "LocalEmbedder",
     "LocalSubwordProjectionBackend",
     "MediaType",
+    "NeuralBiEncoderBackend",
+    "NeuralCrossEncoderReranker",
+    "NeuralCrossEncoderRerankerService",
+    "NeuralSemanticBiEncoder",
     "PackedRagContext",
     "ParsedBlock",
     "ParsedDocument",
@@ -106,13 +126,21 @@ __all__ = [
     "RagEvaluator",
     "RagIngestionError",
     "RagIngestionPipeline",
+    "RagNeuralManifest",
     "RagParseError",
     "RagQueryRouter",
     "RagRoutingDecision",
     "RagRoutingMode",
+    "RerankerBackend",
+    "RetrievalCorpusBundle",
+    "RetrievalTriplet",
     "SQLiteVectorIndex",
     "SourceRecord",
     "SourceRegistry",
+    "build_semantic_retrieval_corpus",
+    "load_verified_rag_bundle",
+    "resolve_default_rag_bundle_dir",
+    "save_rag_neural_bundle",
     "StructureAwareChunker",
     "VectorIndex",
     "VectorRecordInput",

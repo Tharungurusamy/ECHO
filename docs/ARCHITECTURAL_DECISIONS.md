@@ -632,3 +632,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Added `BehaviourSequenceNet` in [model.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/model.py) (`62,539` params: Linear+LayerNorm stem -> causal `GRU(64)` -> right-aligned `16`-step positional embeddings -> 4-head causal `MultiheadAttention` -> residual FFN + dual policy/value heads), supporting seamless `[B, 32]` and `[B, T, 32]` inference in [service.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/service.py) and immutable bundle loading in [bundle.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/bundle.py) (`model_kind: "mlp" | "sequence"`).
   - Added PyTorch `NeuralUCBBandit` ([neural_ucb.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/bandits/neural_ucb.py)) and Stage `DL-1` training CLI ([train_dl1.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/train_dl1.py)).
 - **Consequences:** Promoted `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `99.82%` top-3, `ECE = 0.00648`, **`100%` (`16/16`) golden accuracy with `0` safety violations**, `0.0877 ms` single / `0.2326 ms` sequence inference latency) and `NeuralUCB v0.3.0` into `Application Support/ECHO/models/` while preserving `v0.1.0`/`v0.2.0` compatibility.
+
+---
+
+## ADR-080: Stage `DL-2` — Neural Semantic Bi-Encoder & Cross-Encoder Reranker (`echo_core/rag`, `2026-12-17`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-17
+- **Context:** ECHO's `LocalSubwordProjectionBackend` (`embedder.py`) relied on non-learned `blake2b` random hashing, limiting conceptual/synonym retrieval (`Recall@5 = 0.7500`, `MRR = 0.5069` on held-out synonym queries) and relying solely on rank fusion (`RRF`) without deep query-passage interaction scoring.
+- **Decision:**
+  - Built a leak-free semantic retrieval triplet corpus generator ([corpus.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/rag/corpus.py)) producing `10,000` train / `1,400` val `(query, positive, hard_negative)` triplets plus a 24-query synonym benchmark (`benchmark_docs`).
+  - Implemented `NeuralSemanticBiEncoder` (`1,750,274` params, Attention-Pooled Transformer Encoder trained via symmetric `InfoNCE` + hard negatives) and `NeuralCrossEncoderReranker` (`1,773,505` params, 2-layer Bidirectional Cross-Attention Transformer with `[CLS, Q, P, Q*P]` interaction pooling and pairwise contrastive Softplus + BCE loss) in [neural_models.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/rag/neural_models.py), exported into SHA-256 verified bundles (`models/rag/v1.0.0/`).
+  - Wired `NeuralCrossEncoderRerankerService` into [retriever.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/rag/retriever.py) and automatic verified-bundle loading + `reindex_missing()` into [app.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/server/app.py), preserving `LocalSubwordProjectionBackend` as an offline fallback.
+- **Consequences:** Both models hit **`100.0%` validation pair accuracy**, boosting held-out synonym retrieval from `Recall@5 = 0.7500 -> 0.9583` (`95.8%`) and `MRR = 0.5069 -> 0.8090` (`+59.6%` relative improvement) while keeping all existing RAG tests green.

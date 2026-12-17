@@ -2,7 +2,7 @@
 
 > **Operating Policy:** Single-Agent Operating Policy (`ECHO Principal Agent` / `echo_principal_engineer`; zero second agent, zero parallel/background coding agents, zero Swarm).  
 > **Source of Truth Priority:** `(1) Actual repository state -> (2) Verified tests & build results -> (3) Approved architecture decisions -> (4) Verified milestone reports -> (5) Session records & discussion summaries`.  
-> **Last Verified Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Live Laptop Bridge (`ADR-073`–`ADR-079`)** — `BehaviourSequenceNet v0.3.0` (`62,539` params, `94.54%` val top-1, `100%` golden / `0` safety violations, `0.0877 ms` single / `0.2326 ms` seq), `NeuralUCB`, remodeled `ChatPopover`, live `qwen2.5:7b`/`14b`, on-device Apple voice · **`244/244` Swift tests (`59` suites in `26.784s` sequential `--no-parallel`, `0` warnings)** · **`121/121` `pytest` (`15.59s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
+> **Last Verified Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Neural RAG `v1.0.0` (`ADR-073`–`ADR-080`)** — `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `100%` golden / `0` violations), `NeuralSemanticBiEncoder` + `NeuralCrossEncoderReranker` (`100%` val pair acc, `Recall@5 = 95.8%`, `MRR = 0.809`), remodeled `ChatPopover`, live `qwen2.5:7b`/`14b`, on-device Apple voice · **`244/244` Swift tests (`59` suites in `26.552s` sequential `--no-parallel`, `0` warnings)** · **`125/125` `pytest` (`41.58s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
 
 ---
 
@@ -13,7 +13,7 @@
 | [`PROJECT_MASTER.md`](PROJECT_MASTER.md) | Authoritative overview, baseline metrics, target architecture index, and governance rules. |
 | [`ROADMAP.md`](ROADMAP.md) | 16-phase / 64-milestone dependency roadmap (`PHASE-A`–`PHASE-P`) and completion statuses. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Dual-runtime (`Echo.app` Swift 6 + `echo_core` Python 3.12) modules, IPC, and storage boundaries. |
-| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-079`). |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-080`). |
 | [`CHANGELOG.md`](CHANGELOG.md) | Verified milestone changelog recording only tested and inspected implementations. |
 | [`BUG_TRACKER.md`](BUG_TRACKER.md) | Observed defects, root causes, regressions, and verified resolutions. |
 | [`TEST_HISTORY.md`](TEST_HISTORY.md) | Chronological build, Swift Testing, Ruff, pytest, codesign, and live smoke verification history. |

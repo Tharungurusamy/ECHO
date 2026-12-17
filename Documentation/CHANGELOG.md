@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 Stage DL-2 — Neural RAG Bi-Encoder & Cross-Encoder Reranker (`2026-12-17`)
+- **Added:** `backend/echo_core/rag/corpus.py` (`build_semantic_retrieval_corpus`, `10,000` train / `1,400` val triplets), `backend/echo_core/rag/neural_models.py` (`NeuralSemanticBiEncoder`, `NeuralCrossEncoderReranker`, SHA-256 bundle verify/save), `backend/echo_core/rag/train_dl2.py`, and `backend/tests/test_dl2_neural_rag_and_corpus.py`.
+- **Modified:** Added optional `RerankerBackend` reranking to `HybridRetriever` (`retriever.py`), exported Stage `DL-2` APIs in `rag/__init__.py`, and wired auto-loading + `reindex_missing()` into `server/app.py` (`ADR-080`).
+- **Verified:** Promoted `models/rag/v1.0.0/` (`100%` val pair accuracy on both Bi-Encoder & Cross-Encoder, `Recall@5 = 0.9583` vs `0.7500` baseline, `MRR = 0.8090` vs `0.5069` baseline); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `26.552s`, `0` warnings, Ruff clean, `125/125` `pytest` in `41.58s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 4697`) healthy.
+
 ## Post-v1.0 Stage DL-1 — `BehaviourSequenceNet v0.3.0`, 29K+ Corpus & `NeuralUCB` (`2026-12-17`)
 - **Added:** `backend/echo_core/behaviour_nn/corpus.py` (`build_rich_behaviour_corpus`), `backend/echo_core/behaviour_nn/bandits/neural_ucb.py` (`NeuralUCBBandit`), `backend/echo_core/behaviour_nn/train_dl1.py`, and `backend/tests/test_dl1_sequence_model_and_corpus.py`.
 - **Modified:** Added `BehaviourSequenceNet` (`GRU + Causal 4-Head Attention`) in `model.py`, joint sequence/value trainer `train_sequence_behaviour_model` in `train.py`, polymorphic eval in `eval.py`, `model_kind="sequence"` manifest & verification in `bundle.py`, and sliding `T=16` sequence inference in `service.py` (`ADR-079`).

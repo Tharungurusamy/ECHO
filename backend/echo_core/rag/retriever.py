@@ -11,9 +11,13 @@ import asyncio
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from echo_core.rag.dual_index import DualIndexStore, LexicalSearchHit, VectorSearchHit
+
+if TYPE_CHECKING:
+    from echo_core.rag.neural_models import RerankerBackend
 
 _WORD_PATTERN = re.compile(r"[0-9A-Za-z_]+")
 
@@ -43,6 +47,8 @@ class HybridSearchConfig:
     enable_mmr: bool = True
     mmr_lambda: float = 0.75
     dedup_jaccard_threshold: float = 0.88
+    enable_reranker: bool = True
+    rerank_weight: float = 0.65
 
     def __post_init__(self) -> None:
         if self.rrf_k <= 0:
@@ -69,6 +75,8 @@ class HybridSearchConfig:
             raise ValueError(
                 f"dedup_jaccard_threshold must be in (0, 1], got {self.dedup_jaccard_threshold}"
             )
+        if not (0.0 <= self.rerank_weight <= 1.0):
+            raise ValueError(f"rerank_weight must be in [0, 1], got {self.rerank_weight}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +98,7 @@ class HybridSearchHit:
     lexical_score: float
     vector_score: float | None
     matched_modes: tuple[str, ...]
+    rerank_score: float | None = None
 
 
 class HybridRetriever:
@@ -100,9 +109,11 @@ class HybridRetriever:
         dual_index: DualIndexStore,
         *,
         config: HybridSearchConfig | None = None,
+        reranker: RerankerBackend | None = None,
     ) -> None:
         self._dual_index = dual_index
         self._config = config or HybridSearchConfig()
+        self._reranker = reranker
 
     @property
     def dual_index(self) -> DualIndexStore:
@@ -149,7 +160,13 @@ class HybridRetriever:
             lexical_hits = lexical_future.result()
             vector_hits = vector_future.result()
 
-        return self._fuse_and_filter(lexical_hits, vector_hits, limit=limit, cfg=cfg)
+        return self._finalize_hits(
+            cleaned,
+            lexical_hits,
+            vector_hits,
+            limit=limit,
+            cfg=cfg,
+        )
 
     async def search_async(
         self,
@@ -186,7 +203,59 @@ class HybridRetriever:
                 collections=normalized_collections,
             ),
         )
-        return self._fuse_and_filter(lexical_hits, vector_hits, limit=limit, cfg=cfg)
+        return self._finalize_hits(
+            cleaned,
+            lexical_hits,
+            vector_hits,
+            limit=limit,
+            cfg=cfg,
+        )
+
+    def _finalize_hits(
+        self,
+        query: str,
+        lexical_hits: Sequence[LexicalSearchHit],
+        vector_hits: Sequence[VectorSearchHit],
+        *,
+        limit: int,
+        cfg: HybridSearchConfig,
+    ) -> list[HybridSearchHit]:
+        if self._reranker is None or not cfg.enable_reranker:
+            return self._fuse_and_filter(lexical_hits, vector_hits, limit=limit, cfg=cfg)
+
+        pool_cfg = replace(cfg, enable_mmr=False)
+        candidates = self._fuse_and_filter(
+            lexical_hits,
+            vector_hits,
+            limit=max(limit, cfg.candidate_pool_size),
+            cfg=pool_cfg,
+        )
+        if len(candidates) <= 1:
+            return candidates[:limit]
+
+        scores = self._reranker.score_pairs(
+            query,
+            [f"{hit.section}: {hit.content}" if hit.section else hit.content for hit in candidates],
+        )
+        max_rrf = max(item.rrf_score for item in candidates) or 1e-9
+        w_rerank = float(cfg.rerank_weight)
+
+        reranked: list[HybridSearchHit] = []
+        for hit, prob in zip(candidates, scores, strict=True):
+            norm_rrf = hit.rrf_score / max_rrf
+            blended = round((w_rerank * float(prob)) + ((1.0 - w_rerank) * norm_rrf), 8)
+            reranked.append(replace(hit, rrf_score=blended, rerank_score=round(float(prob), 6)))
+
+        reranked.sort(
+            key=lambda item: (
+                -item.rrf_score,
+                -(item.rerank_score if item.rerank_score is not None else -1.0),
+                item.chunk_id,
+            )
+        )
+        if not cfg.enable_mmr:
+            return reranked[:limit]
+        return HybridRetriever._apply_mmr(reranked, limit=limit, cfg=cfg)
 
     @staticmethod
     def _fuse_and_filter(

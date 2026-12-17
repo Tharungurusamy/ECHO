@@ -95,6 +95,8 @@ from echo_core.rag import (
     HybridRetriever,
     HybridSearchConfig,
     LocalEmbedder,
+    NeuralBiEncoderBackend,
+    NeuralCrossEncoderRerankerService,
     PackedRagContext,
     RAGContextPacker,
     RagIngestionError,
@@ -102,6 +104,8 @@ from echo_core.rag import (
     RagParseError,
     RagQueryRouter,
     SourceRegistry,
+    load_verified_rag_bundle,
+    resolve_default_rag_bundle_dir,
 )
 from echo_core.security import (
     ApprovalDecisionError,
@@ -256,9 +260,31 @@ def create_app(
         procedural_memory=procedural_memory,
     )
     memory_extractor = MemoryExtractor(memory_repository, router=resolved_cognitive)
-    rag_embedder = LocalEmbedder()
+    rag_reranker: NeuralCrossEncoderRerankerService | None = None
+    rag_bundle_dir = resolve_default_rag_bundle_dir(config)
+    if rag_bundle_dir is not None:
+        try:
+            bi_model, cross_model, rag_manifest = load_verified_rag_bundle(rag_bundle_dir)
+            rag_embedder = LocalEmbedder(
+                backend=NeuralBiEncoderBackend(
+                    bi_model,
+                    model_id=rag_manifest.bi_encoder_model_id,
+                )
+            )
+            rag_reranker = NeuralCrossEncoderRerankerService(
+                cross_model,
+                model_id=rag_manifest.cross_encoder_model_id,
+            )
+        except Exception as exc:
+            logger.warning("Falling back to subword RAG embedder (%s)", exc)
+            rag_embedder = LocalEmbedder()
+    else:
+        rag_embedder = LocalEmbedder()
+
     rag_dual_index = DualIndexStore(resolved_db, rag_embedder)
-    rag_retriever = HybridRetriever(rag_dual_index)
+    if rag_reranker is not None:
+        rag_dual_index.reindex_missing()
+    rag_retriever = HybridRetriever(rag_dual_index, reranker=rag_reranker)
     rag_context_packer = RAGContextPacker()
     rag_registry = SourceRegistry(resolved_db)
     rag_pipeline = RagIngestionPipeline(rag_registry, dual_index=rag_dual_index)

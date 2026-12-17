@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Live Laptop Bridge (`ADR-073`–`ADR-079`)** — Keyless `qwen2.5:7b`/`14b`, causal GRU+Attention `BehaviourSequenceNet v0.3.0` (`62,539` params, `94.54%` val top-1, `100%` golden / `0` safety violations, `0.0877 ms` single / `0.2326 ms` seq), `NeuralUCB`, remodeled `ChatPopover`, **`244/244` Swift tests across `59` suites in `26.784s` sequential `--no-parallel`**, `0` Swift warnings, **`121/121` `pytest` in `15.59s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Neural RAG `v1.0.0` (`ADR-073`–`ADR-080`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `100%` golden / `0` violations), `NeuralSemanticBiEncoder` + `NeuralCrossEncoderReranker` (`100%` val pair acc, `Recall@5 = 95.8%`, `MRR = 0.809`), **`244/244` Swift tests across `59` suites in `26.552s` sequential `--no-parallel`**, `0` Swift warnings, **`125/125` `pytest` in `41.58s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-17 — Post-v1.0 Stage `DL-2`: Neural RAG Bi-Encoder & Cross-Encoder Reranker (`ADR-080`)
+- **Goal:** Upgrade ECHO Hybrid RAG from non-learned `blake2b` subword projection to a Contrastive (`InfoNCE`) Bi-Encoder + 2-layer Cross-Attention Transformer Reranker trained on `10,000+` semantic triplets (`ADR-080`).
+- **Files Created:** `backend/echo_core/rag/corpus.py`, `backend/echo_core/rag/neural_models.py`, `backend/echo_core/rag/train_dl2.py`, `backend/tests/test_dl2_neural_rag_and_corpus.py`.
+- **Files Modified:** `backend/echo_core/rag/{__init__.py,retriever.py}`, `backend/echo_core/server/app.py`, `Documentation/*`, `docs/*` + `ADR-080`.
+- **Verification:** Trained & promoted `models/rag/v1.0.0/` (`bi_encoder_val_pair_acc = 1.0`, `cross_encoder_val_pair_acc = 1.0`, `Recall@5 = 0.9583` vs `0.7500` baseline, `MRR = 0.8090` vs `0.5069` baseline); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`244/244` Swift tests in `59` suites (`26.552s`)**, `0` warnings, Ruff clean, **`125/125` `pytest` (`41.58s`)**, `Build complete (5.17s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` (`PID 4697`) verified healthy.
 
 ### 2026-12-17 — Post-v1.0 Stage `DL-1`: Temporal `BehaviourSequenceNet v0.3.0`, 29K+ Corpus & `NeuralUCB` (`ADR-079`)
 - **Goal:** Upgrade ECHO's core desktop behaviour engine from static single-frame `BehaviourMLP v0.2.0` to a Causal GRU + Multi-Head Self-Attention temporal network (`BehaviourSequenceNet`) trained on `29,664` deduplicated frames + `10,614` `16`-step sequence windows alongside PyTorch `NeuralUCB` (`ADR-079`).
