@@ -5,6 +5,8 @@ from echo_core.behaviour_nn.bandits import (
     CounterfactualMetrics,
     DisjointLinUCBBandit,
     LinUCBConfig,
+    NeuralUCBBandit,
+    NeuralUCBConfig,
     OfflinePolicyEvaluator,
 )
 from echo_core.behaviour_nn.bundle import (
@@ -13,6 +15,11 @@ from echo_core.behaviour_nn.bundle import (
     load_verified_bundle,
     resolve_default_model_bundle_dir,
     resolve_shipped_models_root,
+)
+from echo_core.behaviour_nn.corpus import (
+    RichCorpusBundle,
+    SequenceSample,
+    build_rich_behaviour_corpus,
 )
 from echo_core.behaviour_nn.dataset import (
     BehaviourSample,
@@ -44,6 +51,7 @@ from echo_core.behaviour_nn.eval import (
 )
 from echo_core.behaviour_nn.model import (
     BehaviourMLP,
+    BehaviourSequenceNet,
     FeatureStandardScaler,
     count_parameters,
 )
@@ -79,6 +87,7 @@ from echo_core.behaviour_nn.train import (
     load_training_checkpoint,
     save_training_checkpoint,
     train_behaviour_model,
+    train_sequence_behaviour_model,
 )
 
 __all__ = [
@@ -91,6 +100,7 @@ __all__ = [
     "BehaviourNNService",
     "BehaviourSample",
     "BehaviourScoreResult",
+    "BehaviourSequenceNet",
     "CounterfactualMetrics",
     "DatasetSplitBundle",
     "DatasetValidationReport",
@@ -107,19 +117,24 @@ __all__ = [
     "HeuristicBaselinePolicy",
     "InvalidFeatureVectorError",
     "LinUCBConfig",
+    "NeuralUCBBandit",
+    "NeuralUCBConfig",
     "OfflinePolicyEvaluator",
     "OllamaBehaviourTeacher",
     "RankedPrediction",
     "ReplayDatasetBuilder",
     "RetrainPromotionReport",
     "RewardFunction",
+    "RichCorpusBundle",
     "ScenarioArchetype",
     "SchemaHashMismatchError",
+    "SequenceSample",
     "TeacherBehaviourDecision",
     "TrainingArtifact",
     "TrainingConfig",
     "build_bootstrap_dataset",
     "build_distilled_dataset_bundle",
+    "build_rich_behaviour_corpus",
     "calibrate_temperature",
     "canonical_v1_schema",
     "collect_replay_teacher_samples",
@@ -141,5 +156,6 @@ __all__ = [
     "save_dataset_jsonl",
     "save_training_checkpoint",
     "train_behaviour_model",
+    "train_sequence_behaviour_model",
     "validate_dataset",
 ]

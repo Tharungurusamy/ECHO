@@ -7,7 +7,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +16,11 @@ from echo_core.behaviour_nn.eval import (
     EvaluationMetrics,
     GoldenEvaluationReport,
 )
-from echo_core.behaviour_nn.model import BehaviourMLP, FeatureStandardScaler
+from echo_core.behaviour_nn.model import (
+    BehaviourMLP,
+    BehaviourSequenceNet,
+    FeatureStandardScaler,
+)
 from echo_core.behaviour_nn.schema import FeatureSchema
 from echo_core.behaviour_nn.train import TrainingArtifact
 from echo_core.config import EchoCoreConfig
@@ -39,6 +43,10 @@ class BehaviourModelManifest(BaseModel):
     temperature: float = Field(gt=0.0)
     created_at: str
     artifact_sha256: dict[str, str]
+    model_kind: Literal["mlp", "sequence"] = "mlp"
+    d_model: int = Field(default=64, ge=16, le=256)
+    seq_len: int = Field(default=16, ge=4, le=64)
+    num_heads: int = Field(default=4, ge=1, le=8)
 
 
 def _sha256_file(path: Path) -> str:
@@ -137,9 +145,13 @@ def export_model_bundle(
     torch.save(
         {
             "state_dict": artifact.model.state_dict(),
+            "model_kind": artifact.model_kind,
             "input_dim": schema.num_features,
             "num_classes": schema.num_classes,
             "hidden_dims": list(artifact.hidden_dims),
+            "d_model": artifact.d_model,
+            "seq_len": artifact.seq_len,
+            "num_heads": artifact.num_heads,
             "dropout": artifact.dropout,
             "temperature": artifact.temperature,
             "schema_version": schema.schema_version,
@@ -183,11 +195,19 @@ def export_model_bundle(
     }
 
     h1, h2 = artifact.hidden_dims
+    if artifact.model_kind == "sequence":
+        arch_desc = (
+            f"BehaviourSequenceNet({schema.num_features}->"
+            f"GRU+Attn({artifact.d_model}x{artifact.num_heads},T={artifact.seq_len})->"
+            f"{schema.num_classes})"
+        )
+    else:
+        arch_desc = f"BehaviourMLP({schema.num_features}->{h1}->{h2}->{schema.num_classes})"
     manifest = BehaviourModelManifest(
         model_version=model_version,
         schema_version=schema.schema_version,
         schema_hash=schema.schema_hash,
-        architecture=f"BehaviourMLP({schema.num_features}->{h1}->{h2}->{schema.num_classes})",
+        architecture=arch_desc,
         input_dim=schema.num_features,
         num_classes=schema.num_classes,
         hidden_dims=artifact.hidden_dims,
@@ -196,6 +216,10 @@ def export_model_bundle(
         temperature=artifact.temperature,
         created_at=datetime.now(UTC).isoformat(),
         artifact_sha256=artifact_hashes,
+        model_kind=artifact.model_kind,
+        d_model=artifact.d_model,
+        seq_len=artifact.seq_len,
+        num_heads=artifact.num_heads,
     )
     manifest_path = bundle_dir / "manifest.json"
     manifest_path.write_text(
@@ -213,7 +237,7 @@ def load_verified_bundle(
     bundle_dir: Path,
     *,
     expected_schema: FeatureSchema | None = None,
-) -> tuple[BehaviourMLP, FeatureStandardScaler, FeatureSchema, BehaviourModelManifest]:
+) -> tuple[torch.nn.Module, FeatureStandardScaler, FeatureSchema, BehaviourModelManifest]:
     """Load and cryptographically verify an exported immutable model bundle."""
     expected = expected_schema or FeatureSchema.load_default()
     manifest_path = bundle_dir / "manifest.json"
@@ -265,12 +289,22 @@ def load_verified_bundle(
             f"!= {expected.schema_hash}"
         )
 
-    model = BehaviourMLP(
-        input_dim=bundle_schema.num_features,
-        num_classes=bundle_schema.num_classes,
-        hidden_dims=manifest.hidden_dims,
-        dropout=manifest.dropout,
-    )
+    if manifest.model_kind == "sequence":
+        model: torch.nn.Module = BehaviourSequenceNet(
+            input_dim=bundle_schema.num_features,
+            num_classes=bundle_schema.num_classes,
+            d_model=manifest.d_model,
+            seq_len=manifest.seq_len,
+            num_heads=manifest.num_heads,
+            dropout=manifest.dropout,
+        )
+    else:
+        model = BehaviourMLP(
+            input_dim=bundle_schema.num_features,
+            num_classes=bundle_schema.num_classes,
+            hidden_dims=manifest.hidden_dims,
+            dropout=manifest.dropout,
+        )
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
     return model, scaler, bundle_schema, manifest

@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 Stage DL-1 — `BehaviourSequenceNet v0.3.0`, 29K+ Corpus & `NeuralUCB` (`2026-12-17`)
+- **Added:** `backend/echo_core/behaviour_nn/corpus.py` (`build_rich_behaviour_corpus`), `backend/echo_core/behaviour_nn/bandits/neural_ucb.py` (`NeuralUCBBandit`), `backend/echo_core/behaviour_nn/train_dl1.py`, and `backend/tests/test_dl1_sequence_model_and_corpus.py`.
+- **Modified:** Added `BehaviourSequenceNet` (`GRU + Causal 4-Head Attention`) in `model.py`, joint sequence/value trainer `train_sequence_behaviour_model` in `train.py`, polymorphic eval in `eval.py`, `model_kind="sequence"` manifest & verification in `bundle.py`, and sliding `T=16` sequence inference in `service.py` (`ADR-079`).
+- **Verified:** Promoted `BehaviourSequenceNet v0.3.0` (`24,204` train / `5,444` val frames + `8,816` train sequences: `94.54%` val top-1 vs `56.41%` `v0.2.0`, `99.82%` top-3, `ECE 0.00648`, `100%` golden / `0` safety violations, `0.0877 ms` single / `0.2326 ms` seq) + `NeuralUCB v0.3.0`; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `26.784s`, `0` warnings, Ruff clean, `121/121` `pytest` in `15.59s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 3690`) verified `behaviour_nn version=v0.3.0`.
+
 ## Post-v1.0 — Chat Popover Remodel & Smart App Routing (`2026-12-16`)
 - **Modified:** Remodeled `ChatPopoverView.swift` & `ChatPopoverController.swift` (`380x460`, Chat/`⚡ Action On` toggle pill, starter chips, `isActionTurn` progress badges, pill composer); expanded `DEFAULT_ALLOWED_APPS` (38 consumer apps) + `resolve_allowed_app_name` typo/alias resolution (`builtin.py`); added direct app planning (`planner.py`); added `"open it"` follow-up & typo detection (`ChatPopoverViewModel.swift`) and anti-hallucination chat prompt (`AppDelegate.swift`) (`ADR-078`).
 - **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `244/244` Swift tests in `27.321s`, `0` warnings, Ruff clean, `117/117` `pytest` in `12.94s`, `CODESIGN_STRICT_OK`); relaunched live `Echo.app` (`PID 76922`, `ok ollama_local ready`).

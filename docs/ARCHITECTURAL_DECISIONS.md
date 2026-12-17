@@ -619,3 +619,16 @@ This document captures the foundational architectural decisions made in Step 2, 
   - Added fast direct allowlisted app resolution (`_match_direct_allowed_app`) and dynamic sorted app allowlist prompt injection in `Planner` (`planner.py`).
   - Remodeled `ChatPopoverView.swift` & `ChatPopoverController.swift` (`380x460` `.regularMaterial` card, interactive Chat/`⚡ Action On` header toggle pill, 2x2 quick-action starter chips, `isActionTurn` animated spinner/eyebrow bubbles, pill composer bar) and upgraded `ChatPopoverViewModel.swift` (`isActionTurn`, `submitQuickPrompt`, expanded app/typo + `"open it"` context resolution), plus anti-hallucination chat directive in `AppDelegate.swift`.
 - **Consequences:** Opening installed consumer Mac apps (`WhatsApp`, `Chrome`, `Spotify`, etc.) works cleanly even with minor typos or `"open it"` follow-ups via native `ApprovalSheet`, while plain chat stays conversational without fake action claims.
+
+---
+
+## ADR-079: Stage `DL-1` — Temporal `BehaviourSequenceNet v0.3.0`, Multi-Dataset Corpus & `NeuralUCB` (`2026-12-17`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-17
+- **Context:** ECHO's `BehaviourMLP v0.2.0` (`10,346` params) only processed single isolated feature snapshots (`32 -> 96 -> 64 -> 10`) without temporal context, scoring `56.41%` top-1 validation accuracy across multi-step desktop trajectories (`5,444` samples) and exhibiting 1 voice-turn boundary safety violation (`93.75%` golden accuracy).
+- **Decision:**
+  - Added a multi-dataset trajectory + boundary corpus pipeline ([corpus.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/corpus.py)) generating `24,204` train / `5,444` val deduplicated frames plus `8,816` train / `1,276` val / `522` golden `T=16` sequence windows combined with local Ollama teacher distillation.
+  - Added `BehaviourSequenceNet` in [model.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/model.py) (`62,539` params: Linear+LayerNorm stem -> causal `GRU(64)` -> right-aligned `16`-step positional embeddings -> 4-head causal `MultiheadAttention` -> residual FFN + dual policy/value heads), supporting seamless `[B, 32]` and `[B, T, 32]` inference in [service.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/service.py) and immutable bundle loading in [bundle.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/bundle.py) (`model_kind: "mlp" | "sequence"`).
+  - Added PyTorch `NeuralUCBBandit` ([neural_ucb.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/bandits/neural_ucb.py)) and Stage `DL-1` training CLI ([train_dl1.py](file:///Users/tharun/projects/ai%20agent/backend/echo_core/behaviour_nn/train_dl1.py)).
+- **Consequences:** Promoted `BehaviourSequenceNet v0.3.0` (`94.54%` val top-1, `99.82%` top-3, `ECE = 0.00648`, **`100%` (`16/16`) golden accuracy with `0` safety violations**, `0.0877 ms` single / `0.2326 ms` sequence inference latency) and `NeuralUCB v0.3.0` into `Application Support/ECHO/models/` while preserving `v0.1.0`/`v0.2.0` compatibility.

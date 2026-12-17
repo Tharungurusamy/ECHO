@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from pydantic import BaseModel
 
 from echo_core.behaviour_nn.dataset import BehaviourSample
-from echo_core.behaviour_nn.model import BehaviourMLP, FeatureStandardScaler
+from echo_core.behaviour_nn.model import FeatureStandardScaler
 from echo_core.behaviour_nn.schema import FeatureSchema
 
 
@@ -63,7 +63,7 @@ def compute_expected_calibration_error(
 
 
 def evaluate_model_on_samples(
-    model: BehaviourMLP,
+    model: torch.nn.Module,
     scaler: FeatureStandardScaler,
     samples: list[BehaviourSample],
     schema: FeatureSchema | None = None,
@@ -124,7 +124,7 @@ def evaluate_model_on_samples(
 
 
 def evaluate_golden_cases(
-    model: BehaviourMLP,
+    model: torch.nn.Module,
     scaler: FeatureStandardScaler,
     golden_samples: list[BehaviourSample],
     schema: FeatureSchema | None = None,

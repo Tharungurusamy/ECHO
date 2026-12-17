@@ -11,6 +11,10 @@ from echo_core.behaviour_nn.bandits.linucb import (
     DisjointLinUCBBandit,
     LinUCBConfig,
 )
+from echo_core.behaviour_nn.bandits.neural_ucb import (
+    NeuralUCBBandit,
+    NeuralUCBConfig,
+)
 from echo_core.behaviour_nn.bandits.shadow import (
     PolicyMode,
     PolicyRoutedScoreResult,
@@ -26,6 +30,8 @@ __all__ = [
     "CounterfactualMetrics",
     "DisjointLinUCBBandit",
     "LinUCBConfig",
+    "NeuralUCBBandit",
+    "NeuralUCBConfig",
     "OfflinePolicyEvaluator",
     "OfflinePolicyProbFn",
     "PolicyMode",

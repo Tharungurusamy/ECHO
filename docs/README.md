@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-16`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourMLP v0.2.0` + Live Laptop Interaction Bridge (`ADR-073`–`ADR-078`)** — Keyless `qwen2.5:7b`/`14b`, on-device Apple voice, remodeled `ChatPopover` (`380x460`, quick chips, Chat/`⚡ Action` toggle, `isActionTurn` progress badges), 38-app safe allowlist + typo/follow-up resolution (`Desktop`/`Documents`/`Downloads` + `.modalPanel` `ApprovalSheet`), **`244/244` Swift tests across `59` suites in `27.321s` sequential `--no-parallel`**, `0` Swift warnings, **`117/117` `pytest` in `12.94s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + `BehaviourSequenceNet v0.3.0` + `NeuralUCB` + Live Laptop Bridge (`ADR-073`–`ADR-079`)** — Keyless `qwen2.5:7b`/`14b`, causal GRU+Attention `BehaviourSequenceNet v0.3.0` (`62,539` params, `94.54%` val top-1, `100%` golden / `0` safety violations, `0.0877 ms` single / `0.2326 ms` seq), `NeuralUCB`, remodeled `ChatPopover`, **`244/244` Swift tests across `59` suites in `26.784s` sequential `--no-parallel`**, `0` Swift warnings, **`121/121` `pytest` in `15.59s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-17 — Post-v1.0 Stage `DL-1`: Temporal `BehaviourSequenceNet v0.3.0`, 29K+ Corpus & `NeuralUCB` (`ADR-079`)
+- **Goal:** Upgrade ECHO's core desktop behaviour engine from static single-frame `BehaviourMLP v0.2.0` to a Causal GRU + Multi-Head Self-Attention temporal network (`BehaviourSequenceNet`) trained on `29,664` deduplicated frames + `10,614` `16`-step sequence windows alongside PyTorch `NeuralUCB` (`ADR-079`).
+- **Files Created:** `backend/echo_core/behaviour_nn/corpus.py`, `backend/echo_core/behaviour_nn/bandits/neural_ucb.py`, `backend/echo_core/behaviour_nn/train_dl1.py`, `backend/tests/test_dl1_sequence_model_and_corpus.py`.
+- **Files Modified:** `backend/echo_core/behaviour_nn/{__init__.py,bundle.py,eval.py,model.py,service.py,train.py}`, `backend/echo_core/behaviour_nn/bandits/__init__.py`, `Documentation/*`, `docs/*` + `ADR-079`.
+- **Verification:** Live `train_dl1` promoted `v0.3.0` (`94.54%` val top-1 vs `56.41%` `v0.2.0`, `99.82%` top-3, `ECE 0.00648`, **`100%` (`16/16`) golden accuracy with `0` safety violations**, `0.0877 ms` single / `0.2326 ms` sequence inference) + `NeuralUCB v0.3.0`; `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`244/244` Swift tests in `59` suites (`26.784s`)**, `0` warnings, Ruff clean, **`121/121` `pytest` (`15.59s`)**, `Build complete (5.68s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` (`PID 3690`) verified `behaviour_nn version=v0.3.0`.
 
 ### 2026-12-16 — Post-v1.0: Chat Popover Remodel & Smart App Allowlist (`ADR-078`)
 - **Goal:** Remodel `ChatPopoverView` (`380x460` card, Chat/`⚡ Action On` mode toggle, 2x2 starter chips, animated `isActionTurn` bubbles, pill composer) and resolve `"open whatsap"` / `"open it"` cleanly with 38 safe consumer Mac apps while blocking shell utilities (`ADR-078`).

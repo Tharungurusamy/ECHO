@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,11 +72,23 @@ class BehaviourNNService:
         self._mean_tensor = torch.tensor(scaler.means, dtype=torch.float32).unsqueeze(0)
         self._std_tensor = torch.tensor(scaler.stds, dtype=torch.float32).unsqueeze(0)
         self._temperature = max(1e-3, float(manifest.temperature))
+        self._seq_len = max(1, int(manifest.seq_len))
+        self._context_lock = threading.Lock()
+        self._context_buffer: deque[list[float]] = deque(maxlen=self._seq_len)
 
         # Warm up CPU PyTorch execution once on startup so first UDS ping hits <5 ms.
         with torch.inference_mode():
             dummy = torch.zeros((1, schema.num_features), dtype=torch.float32)
             _ = self.model.predict_probabilities(dummy, temperature=self._temperature)
+            if self.manifest.model_kind == "sequence":
+                seq_dummy = torch.zeros(
+                    (1, self._seq_len, schema.num_features), dtype=torch.float32
+                )
+                _ = self.model.predict_probabilities(seq_dummy, temperature=self._temperature)
+
+    def reset_sequence_context(self) -> None:
+        with self._context_lock:
+            self._context_buffer.clear()
 
     @classmethod
     def from_config(
@@ -94,6 +108,7 @@ class BehaviourNNService:
         *,
         schema_hash: str,
         schema_version: int = 1,
+        append_context: bool = False,
     ) -> BehaviourScoreResult:
         if schema_version != self.schema.schema_version:
             raise InvalidFeatureVectorError(
@@ -124,11 +139,59 @@ class BehaviourNNService:
 
         start_ns = time.perf_counter_ns()
         with torch.inference_mode():
-            x = torch.tensor(features, dtype=torch.float32).unsqueeze(0)
+            if append_context and self.manifest.model_kind == "sequence":
+                with self._context_lock:
+                    self._context_buffer.append(list(features))
+                    window = list(self._context_buffer)
+                x = torch.tensor(window, dtype=torch.float32).unsqueeze(0)
+            else:
+                x = torch.tensor(features, dtype=torch.float32).unsqueeze(0)
             scaled = (x - self._mean_tensor) / self._std_tensor
             probs = self.model.predict_probabilities(scaled, temperature=self._temperature)[0]
             prob_list = probs.tolist()
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+
+        return self._format_score_result(prob_list, elapsed_ms)
+
+    def score_sequence(
+        self,
+        sequence_features: list[list[float]],
+        *,
+        schema_hash: str,
+        schema_version: int = 1,
+    ) -> BehaviourScoreResult:
+        """Score an explicit T-step trajectory `[T, F]` preserving temporal hysteresis."""
+        if not sequence_features:
+            raise InvalidFeatureVectorError("Sequence must contain at least one feature frame")
+        if schema_version != self.schema.schema_version:
+            raise InvalidFeatureVectorError(
+                f"Unsupported schema_version {schema_version}; "
+                f"expected {self.schema.schema_version}"
+            )
+        if schema_hash != self.schema.schema_hash:
+            raise SchemaHashMismatchError(
+                expected_hash=self.schema.schema_hash,
+                received_hash=schema_hash,
+            )
+        for frame in sequence_features[-self._seq_len :]:
+            if len(frame) != self.schema.num_features:
+                raise InvalidFeatureVectorError(
+                    f"Expected {self.schema.num_features} features, received {len(frame)}"
+                )
+        start_ns = time.perf_counter_ns()
+        with torch.inference_mode():
+            x = torch.tensor(sequence_features[-self._seq_len :], dtype=torch.float32).unsqueeze(0)
+            scaled = (x - self._mean_tensor) / self._std_tensor
+            probs = self.model.predict_probabilities(scaled, temperature=self._temperature)[0]
+            prob_list = probs.tolist()
+        elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+        return self._format_score_result(prob_list, elapsed_ms)
+
+    def _format_score_result(
+        self,
+        prob_list: list[float],
+        elapsed_ms: float,
+    ) -> BehaviourScoreResult:
 
         scores: dict[str, float] = {}
         ranked: list[RankedPrediction] = []
