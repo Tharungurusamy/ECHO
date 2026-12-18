@@ -98,6 +98,22 @@ class Reporter:
                         f"Created {out.get('title', 'project')} in {out['directory']} "
                         f"({len(files)} file(s)){launched_note}"
                     )
+                elif step.tool_name == "fs.list_tree":
+                    items = out.get("items") or []
+                    highlights.append(
+                        f"Listed {len(items)} Workspace item(s) under {out.get('root', '')}"
+                    )
+                elif step.tool_name == "code.run":
+                    code_val = out.get("exit_code", 0)
+                    interp = out.get("interpreter", "code")
+                    stdout_preview = str(out.get("stdout") or "").strip()[:300]
+                    stderr_preview = str(out.get("stderr") or "").strip()[:240]
+                    status_note = f"{interp} exited {code_val} ({out.get('duration_ms', 0)} ms)"
+                    if stdout_preview:
+                        status_note += f"\n{stdout_preview}"
+                    elif stderr_preview:
+                        status_note += f"\n{stderr_preview}"
+                    highlights.append(status_note)
             summary = base if not highlights else f"{base}\n" + "\n".join(highlights)
         elif task.status is TaskStatus.CANCELLED:
             reason = redact_secrets(task.error_message) if task.error_message else "Cancelled."

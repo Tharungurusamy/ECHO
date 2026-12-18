@@ -53,16 +53,16 @@ flowchart LR
 | 4 | `PHASE-D` | Behaviour Engine | `PHASE-C` | `D1`–`D4` | `COMPLETED` (`D1`–`D4` verified, `128/128` tests, `0` warnings, `CODESIGN_OK`) |
 | 5 | `PHASE-F` | AI Backend Foundation | `PHASE-D` | `F1`–`F4` | `COMPLETED` (`F1`–`F4` verified, `136/136` Swift + `11/11` `pytest` + Ruff clean, `0` warnings, `CODESIGN_OK`) |
 | 6 | `PHASE-E` | Custom Neural Behaviour Model | `PHASE-D`, `PHASE-F` | `E1`–`E4` | `COMPLETED` (`E1`–`E4` verified, `143/143` Swift + `20/20` `pytest` + Ruff clean, `0` warnings, `CODESIGN_OK`) |
-| 7 | `PHASE-G` | Cognitive Engine & LLM | `PHASE-F`, `PHASE-D` | `G1`–`G4` | `IN PROGRESS` (`G3` verified `2026-12-06`; next: `G4`) |
-| 8 | `PHASE-H` | Memory Engine | `PHASE-F`, `PHASE-G` | `H1`–`H4` | `PLANNED` |
-| 9 | `PHASE-I` | RAG Engine | `PHASE-H` | `I1`–`I4` | `PLANNED` |
-| 10 | `PHASE-J` | Rapid Learning | `PHASE-D`, `PHASE-H` | `J1`–`J3` | `PLANNED` |
-| 11 | `PHASE-K` | Personality & Internal State | `PHASE-D`, `PHASE-G`, `PHASE-J` | `K1`–`K3` | `PLANNED` |
-| 12 | `PHASE-L` | Voice | `PHASE-B`, `PHASE-D`, `PHASE-G` | `L1`–`L4` | `PLANNED` |
-| 13 | `PHASE-M` | Perception | `PHASE-A`, `PHASE-D`, `PHASE-G` | `M1`–`M4` | `PLANNED` |
-| 14 | `PHASE-N` | Agent & Tool System | `PHASE-G`, `PHASE-H`, `PHASE-I`, `PHASE-M` | `N1`–`N4` | `PLANNED` |
-| 15 | `PHASE-O` | Advanced Learning | `PHASE-E`, `PHASE-J` | `O1`–`O3` | `PLANNED` |
-| 16 | `PHASE-P` | Integration & Optimization | `PHASE-K`–`PHASE-O` | `P1`–`P4` | `PLANNED` |
+| 7 | `PHASE-G` | Cognitive Engine & LLM | `PHASE-F`, `PHASE-D` | `G1`–`G4` | `COMPLETED` (`G1`–`G4` verified, `ADR-036`–`ADR-039`) |
+| 8 | `PHASE-H` | Memory Engine | `PHASE-F`, `PHASE-G` | `H1`–`H4` | `COMPLETED` (`H1`–`H4` verified, `ADR-040`–`ADR-043`) |
+| 9 | `PHASE-I` | RAG Engine | `PHASE-H` | `I1`–`I4` | `COMPLETED` (`I1`–`I4` verified, `ADR-044`–`ADR-047`) |
+| 10 | `PHASE-J` | Rapid Learning | `PHASE-D`, `PHASE-H` | `J1`–`J3` | `COMPLETED` (`J1`–`J3` verified, `ADR-048`–`ADR-050`) |
+| 11 | `PHASE-K` | Personality & Internal State | `PHASE-D`, `PHASE-G`, `PHASE-J` | `K1`–`K3` | `COMPLETED` (`K1`–`K3` verified, `ADR-051`–`ADR-053`) |
+| 12 | `PHASE-L` | Voice | `PHASE-B`, `PHASE-D`, `PHASE-G` | `L1`–`L4` | `COMPLETED` (`L1`–`L4` verified, `ADR-054`–`ADR-057`) |
+| 13 | `PHASE-M` | Perception | `PHASE-A`, `PHASE-D`, `PHASE-G` | `M1`–`M4` | `COMPLETED` (`M1`–`M4` verified, `ADR-058`–`ADR-061`) |
+| 14 | `PHASE-N` | Agent & Tool System | `PHASE-G`, `PHASE-H`, `PHASE-I`, `PHASE-M` | `N1`–`N4` | `COMPLETED` (`N1`–`N4` verified, `ADR-062`–`ADR-065`) |
+| 15 | `PHASE-O` | Advanced Learning | `PHASE-E`, `PHASE-J` | `O1`–`O3` | `COMPLETED` (`O1`–`O3` verified, `ADR-066`–`ADR-068`) |
+| 16 | `PHASE-P` | Integration & Optimization | `PHASE-K`–`PHASE-O` | `P1`–`P4` | `COMPLETED` (`P1`–`P4` verified, `ADR-069`–`ADR-072`, `v1.0` + `DL-1`–`DL-4` + `V2.1`–`V2.4`) |
 
 ---
 

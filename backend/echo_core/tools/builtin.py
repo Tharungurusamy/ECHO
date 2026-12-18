@@ -16,6 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from echo_core.logging_utils import redact_secrets
 from echo_core.rag.retriever import HybridRetriever
+from echo_core.tools.code_runner import (
+    CodeRunnerError,
+    list_directory_tree,
+    run_sandboxed_code,
+)
 from echo_core.tools.project_builder import (
     _MAX_PROJECT_TOTAL_BYTES,
     atomic_write_utf8,
@@ -373,6 +378,56 @@ class ProjectCreateOutput(BaseModel):
     entry_path: str | None = None
     launched: bool = False
     total_bytes: int = 0
+    ok: bool = True
+
+
+class FsListTreeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=512)
+    max_depth: int = Field(default=3, ge=1, le=6)
+    limit: int = Field(default=120, ge=1, le=300)
+
+
+class FsListTreeItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    relative_path: str
+    name: str
+    is_dir: bool
+    extension: str = ""
+    byte_size: int = 0
+
+
+class FsListTreeOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    root: str
+    items: list[FsListTreeItem] = Field(default_factory=list)
+    count: int = 0
+    truncated: bool = False
+
+
+class CodeRunInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=512)
+    timeout_seconds: float = Field(default=10.0, ge=1.0, le=15.0)
+    max_output_chars: int = Field(default=12_000, ge=256, le=32_000)
+
+
+class CodeRunOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    interpreter: str
+    exit_code: int
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    truncated: bool = False
+    duration_ms: float = 0.0
     ok: bool = True
 
 
@@ -857,6 +912,56 @@ def register_builtin_tools(
             ok=True,
         )
 
+    async def _handle_fs_list_tree(args: FsListTreeInput) -> FsListTreeOutput:
+        root_dir = security_gate.validate_path(args.path)
+        try:
+            nodes, truncated = list_directory_tree(
+                root_dir,
+                max_depth=args.max_depth,
+                limit=args.limit,
+            )
+        except CodeRunnerError as exc:
+            raise SecurityGateError(exc.code, exc.message) from exc
+        items = [
+            FsListTreeItem(
+                path=node.path,
+                relative_path=node.relative_path,
+                name=node.name,
+                is_dir=node.is_dir,
+                extension=node.extension,
+                byte_size=node.byte_size,
+            )
+            for node in nodes
+        ]
+        return FsListTreeOutput(
+            root=str(root_dir),
+            items=items,
+            count=len(items),
+            truncated=truncated,
+        )
+
+    async def _handle_code_run(args: CodeRunInput) -> CodeRunOutput:
+        target = security_gate.validate_path(args.path)
+        try:
+            result = await run_sandboxed_code(
+                target,
+                timeout_seconds=args.timeout_seconds,
+                max_output_chars=args.max_output_chars,
+            )
+        except CodeRunnerError as exc:
+            raise SecurityGateError(exc.code, exc.message) from exc
+        return CodeRunOutput(
+            path=result.path,
+            interpreter=result.interpreter,
+            exit_code=result.exit_code,
+            stdout=result.stdout,
+            stderr=result.stderr,
+            timed_out=result.timed_out,
+            truncated=result.truncated,
+            duration_ms=result.duration_ms,
+            ok=True,
+        )
+
     specs = [
         ToolSpec(
             name="fs.search",
@@ -929,6 +1034,25 @@ def register_builtin_tools(
             handler=_handle_project_create,  # type: ignore[arg-type]
         ),
         ToolSpec(
+            name="fs.list_tree",
+            description="List files and subfolders inside an approved directory (read-only).",
+            risk_tier=RiskTier.READ_ONLY,
+            input_model=FsListTreeInput,
+            output_model=FsListTreeOutput,
+            handler=_handle_fs_list_tree,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="code.run",
+            description=(
+                "Run an allowlisted local script (.py/.js/.mjs/.swift) without shell "
+                "expansion and capture bounded console output (requires approval)."
+            ),
+            risk_tier=RiskTier.GUI_AUTOMATION,
+            input_model=CodeRunInput,
+            output_model=CodeRunOutput,
+            handler=_handle_code_run,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
             name="fs.organize",
             description="Move or rename files inside approved folders (requires approval).",
             risk_tier=RiskTier.DESTRUCTIVE_EXTERNAL,
@@ -992,6 +1116,16 @@ def register_builtin_tools(
         verifier.register_post_condition(
             "project.create",
             lambda out, _args: _verify_project_create(out),  # type: ignore[arg-type]
+        )
+        verifier.register_post_condition(
+            "fs.list_tree",
+            lambda out, _args: isinstance(out, FsListTreeOutput)
+            and os.path.isdir(out.root),
+        )
+        verifier.register_post_condition(
+            "code.run",
+            lambda out, _args: isinstance(out, CodeRunOutput)
+            and isinstance(out.exit_code, int),
         )
 
     return specs

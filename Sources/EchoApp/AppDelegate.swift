@@ -1957,20 +1957,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                             .appendingPathComponent("Desktop/EchoSnippets", isDirectory: true)
                             .appendingPathComponent(filename)
                             .path
+                        try await Self.writeWorkspaceFile(
+                            client: client,
+                            path: desktopSnippets,
+                            content: content,
+                            goal: "Save snippet \(filename)"
+                        )
+                        return desktopSnippets
+                    },
+                    saveWorkspaceFileHandler: { path, content in
+                        let filename = URL(fileURLWithPath: path).lastPathComponent
+                        try await Self.writeWorkspaceFile(
+                            client: client,
+                            path: path,
+                            content: content,
+                            goal: "Save workspace file \(filename)"
+                        )
+                    },
+                    runCodeFileHandler: { path in
+                        let filename = URL(fileURLWithPath: path).lastPathComponent
                         let task = try await client.runAgentTask(
                             BridgeAgentRunRequest(
-                                goal: "Save snippet \(filename)",
+                                goal: "Run \(filename) in ECHO sandbox",
                                 steps: [
                                     BridgeAgentPlannedStepInput(
-                                        title: "Save snippet \(filename)",
-                                        toolName: "fs.write_file",
-                                        toolArgs: [
-                                            "path": .string(desktopSnippets),
-                                            "content": .string(content),
-                                            "create_parents": .bool(true),
-                                            "overwrite": .bool(true),
-                                            "open_after_write": .bool(false),
-                                        ]
+                                        title: "Run \(filename)",
+                                        toolName: "code.run",
+                                        toolArgs: ["path": .string(path)]
                                     )
                                 ],
                                 waitForCompletion: true
@@ -1980,11 +1993,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         if task.status.lowercased() != "completed" {
                             throw NSError(
                                 domain: "EchoWorkspace",
-                                code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Snippet save was denied or failed."]
+                                code: 3,
+                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Code run was denied or failed."]
                             )
                         }
-                        return desktopSnippets
+                        let stepOutput = task.steps.first?.output ?? [:]
+                        return WorkspaceExecutionOutput(
+                            path: stepOutput["path"]?.stringValue ?? path,
+                            interpreter: stepOutput["interpreter"]?.stringValue ?? "code",
+                            exitCode: stepOutput["exit_code"]?.intValue ?? 0,
+                            stdout: stepOutput["stdout"]?.stringValue ?? "",
+                            stderr: stepOutput["stderr"]?.stringValue ?? "",
+                            timedOut: stepOutput["timed_out"]?.boolValue ?? false,
+                            truncated: stepOutput["truncated"]?.boolValue ?? false,
+                            durationMs: stepOutput["duration_ms"]?.doubleValue ?? 0.0
+                        )
                     },
                     openInVSCodeHandler: { targetPath in
                         let task = try await client.runAgentTask(
@@ -2029,6 +2052,41 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             installLocalEventMonitors: installPopoverEventMonitors
         )
+    }
+
+    private static func writeWorkspaceFile(
+        client: UDSClient,
+        path: String,
+        content: String,
+        goal: String
+    ) async throws {
+        let task = try await client.runAgentTask(
+            BridgeAgentRunRequest(
+                goal: goal,
+                steps: [
+                    BridgeAgentPlannedStepInput(
+                        title: goal,
+                        toolName: "fs.write_file",
+                        toolArgs: [
+                            "path": .string(path),
+                            "content": .string(content),
+                            "create_parents": .bool(true),
+                            "overwrite": .bool(true),
+                            "open_after_write": .bool(false),
+                        ]
+                    )
+                ],
+                waitForCompletion: true
+            ),
+            timeout: 135.0
+        )
+        if task.status.lowercased() != "completed" {
+            throw NSError(
+                domain: "EchoWorkspace",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Workspace file save was denied or failed."]
+            )
+        }
     }
 
     private func schedulePeriodicMaintenanceTimer() {

@@ -265,7 +265,10 @@ class Planner:
             f"- Allowed apps for `app.open`: {apps_text}\n"
             f"- Allowed HTTPS domains for `browser.open_url`: {domains_text}\n"
             "- Free read-only web research tools: `web.wikipedia`, `web.search`, `web.fetch_page`\n"
-            "- Project & file creation (requires approval): `fs.write_file`, `project.create`\n"
+            "- Workspace file tools: `fs.list_tree`, `fs.read_excerpt`, "
+            "`fs.write_file` (overwrite=True edits existing files)\n"
+            "- Project creation & sandboxed run (requires approval): "
+            "`project.create`, `code.run`\n"
             f"Only call tools from this catalog:\n"
             f"{json.dumps(tool_catalog, ensure_ascii=False)}"
         )

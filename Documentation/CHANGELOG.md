@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.4 — Workspace Folder Browser, Inline File Editor & Sandboxed Run Console (`2026-12-18`)
+- **Added:** `backend/echo_core/tools/code_runner.py` (`run_sandboxed_code`, `list_directory_tree`, non-shell `python3 -I`/`node`/`swift` isolation, secret scrubbing & timeout kill) and `backend/tests/test_v2_4_workspace_editor_and_runner.py`.
+- **Modified:** Registered `fs.list_tree` (`READ_ONLY`) & `code.run` (`GUI_AUTOMATION`, `tools=13`) across `builtin.py`, `tools/__init__.py`, `planner.py`, and `reporter.py`; added step `output` decoding on `BridgeAgentTaskStepResponse` (`BridgeDTOs.swift`); upgraded Workspace (`820x590`, folder open, inline `TextEditor`, Save/Run toolbar, collapsible Console) across `ChatWorkspaceSupport.swift`, `ChatPopoverController.swift`, `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, and `AppDelegate.swift`; added tests in `test_builtin_tools_and_scenario_f.py`, `test_v2_2b_web_research.py`, and `EchoAppLaptopActionTests.swift` (`ADR-089`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `254/254` Swift tests in `59` suites `27.177s`, `0` Swift warnings, Ruff clean, `138/138` `pytest` `60.49s`, `CODESIGN_STRICT_OK`); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`4.8M`); live `dist/Echo.app` (`PID 18242`, sidecar `PID 18244`) healthy (`0600` `echo.sock`, `tools=13`).
+
 ## Post-v1.0 V2.3 — Visual Polish, Launch at Login & Standalone `.dmg` (`2026-12-18`)
 - **Added:** `Sources/EchoPlatform/System/LaunchAtLoginManager.swift` (`SMAppServiceLaunchAtLoginManager`, `InMemoryLaunchAtLoginManager`) and `scripts/package-dmg.sh` (`dist/ECHO-macOS.dmg`).
 - **Modified:** Linked `ServiceManagement` on `EchoPlatform` (`Package.swift`); wired **"Launch ECHO at Login"** (`SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`); added visor/eye glow (`CharacterHeadNode.swift`) + chat bubble gradient polish (`ChatPopoverView.swift`); added Swift tests (`EchoAppLaptopActionTests.swift`) (`ADR-088`).

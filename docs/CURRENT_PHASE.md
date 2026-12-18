@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Post-v1.0 V2.3` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-088`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.3` Release**  
+> **Updated:** `Post-v1.0 V2.4` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-089`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.4` Release**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **Post-v1.0 `V2.3` Release Verified (`ADR-073`–`ADR-088`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace, Launch at Login & `.dmg` |
-| **Last Completed Milestone** | `V2.3` — Visual Polish, Launch at Login & Standalone `.dmg` Packaging (`COMPLETED`, `ADR-088`) |
-| **Next Milestone** | **All `V2.1`–`V2.3` Roadmap Stages Complete** *(Ready for user release or new feature requests)* |
+| **Macro Phase** | **Post-v1.0 `V2.4` Release Verified (`ADR-073`–`ADR-089`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace Editor + Safe Run Console, Launch at Login & `.dmg` |
+| **Last Completed Milestone** | `V2.4` — Workspace Folder Browser, Inline File Editor & Sandboxed Run Console (`COMPLETED`, `ADR-089`) |
+| **Next Milestone** | **All `V2.1`–`V2.4` Roadmap Stages Complete** *(Ready for user release or new feature requests)* |
 
 ---
 
@@ -74,10 +74,10 @@
 
 ## Blockers
 
-- None. All `V2.1`–`V2.3` roadmap stages are complete and verified.
+- None. All `V2.1`–`V2.4` roadmap stages are complete and verified.
 
 ---
 
 ## Next Step
 
-All planned **`V2.1`–`V2.3`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests from the user.
+All planned **`V2.1`–`V2.4`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests from the user.

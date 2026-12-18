@@ -48,6 +48,59 @@ public struct WorkspaceFileEntry: Equatable, Sendable, Identifiable {
         let lower = path.lowercased()
         return lower.hasSuffix(".html") || lower.hasSuffix(".htm")
     }
+
+    public var isRunnableCode: Bool {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        return ["py", "js", "mjs", "swift"].contains(ext)
+    }
+
+    public var isEditableText: Bool {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        return [
+            "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx",
+            "py", "md", "txt", "json", "swift", "yaml", "yml",
+            "toml", "csv", "svg",
+        ].contains(ext)
+    }
+}
+
+/// Bounded execution output displayed in ECHO's integrated Workspace Run Console (`V2.4`).
+public struct WorkspaceExecutionOutput: Equatable, Sendable {
+    public let path: String
+    public let interpreter: String
+    public let exitCode: Int
+    public let stdout: String
+    public let stderr: String
+    public let timedOut: Bool
+    public let truncated: Bool
+    public let durationMs: Double
+    public let executedAt: Date
+
+    public init(
+        path: String,
+        interpreter: String,
+        exitCode: Int,
+        stdout: String = "",
+        stderr: String = "",
+        timedOut: Bool = false,
+        truncated: Bool = false,
+        durationMs: Double = 0.0,
+        executedAt: Date = Date()
+    ) {
+        self.path = path
+        self.interpreter = interpreter
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+        self.timedOut = timedOut
+        self.truncated = truncated
+        self.durationMs = durationMs
+        self.executedAt = executedAt
+    }
+
+    public var succeeded: Bool {
+        !timedOut && exitCode == 0
+    }
 }
 
 /// Pure parsers and file helpers supporting Markdown/Code cards and the expandable Workspace drawer.
@@ -180,6 +233,95 @@ public enum ChatWorkspaceParser {
             )
         }
         return found
+    }
+
+    /// Returns true only when `folderURL` is contained inside Desktop, Documents, or Downloads (`V2.4`).
+    public static func isAllowedWorkspaceFolder(
+        _ folderURL: URL,
+        homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        let resolvedCandidate = folderURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let allowedRoots = ["Desktop", "Documents", "Downloads"].map { name in
+            homeURL.appendingPathComponent(name, isDirectory: true)
+                .resolvingSymlinksInPath()
+                .standardizedFileURL
+                .path
+        }
+        return allowedRoots.contains { root in
+            resolvedCandidate == root || resolvedCandidate.hasPrefix(root + "/")
+        }
+    }
+
+    /// Recursively collects non-hidden files inside an approved Desktop/Documents folder (`V2.4`).
+    public static func scanWorkspaceEntries(
+        in folderURL: URL,
+        maxDepth: Int = 3,
+        limit: Int = 48
+    ) -> [WorkspaceFileEntry] {
+        let fm = FileManager.default
+        let resolvedRoot = folderURL.resolvingSymlinksInPath().standardizedFileURL
+        guard fm.fileExists(atPath: resolvedRoot.path) else { return [] }
+
+        var collected: [WorkspaceFileEntry] = []
+
+        func walk(_ current: URL, depth: Int) {
+            guard depth <= maxDepth, collected.count < limit else { return }
+            guard let children = try? fm.contentsOfDirectory(
+                at: current,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else {
+                return
+            }
+
+            let sorted = children.sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
+            for child in sorted {
+                guard collected.count < limit else { break }
+                let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey])
+                if values?.isSymbolicLink == true {
+                    continue
+                }
+                let isDir = values?.isDirectory ?? false
+                let modified = values?.contentModificationDate ?? Date()
+                if isDir {
+                    if depth < maxDepth {
+                        walk(child, depth: depth + 1)
+                    } else {
+                        collected.append(
+                            WorkspaceFileEntry(
+                                title: child.lastPathComponent,
+                                path: child.path,
+                                language: "folder",
+                                sourceKind: .project,
+                                updatedAt: modified
+                            )
+                        )
+                    }
+                } else {
+                    let resolvedChildPath = child.resolvingSymlinksInPath().standardizedFileURL.path
+                    let relPath = resolvedChildPath.hasPrefix(resolvedRoot.path + "/")
+                        ? String(resolvedChildPath.dropFirst(resolvedRoot.path.count + 1))
+                        : child.lastPathComponent
+                    collected.append(
+                        WorkspaceFileEntry(
+                            title: relPath,
+                            path: resolvedChildPath,
+                            language: child.pathExtension.lowercased(),
+                            sourceKind: .file,
+                            updatedAt: modified
+                        )
+                    )
+                }
+            }
+        }
+
+        walk(resolvedRoot, depth: 1)
+        return collected.sorted {
+            if $0.updatedAt != $1.updatedAt {
+                return $0.updatedAt > $1.updatedAt
+            }
+            return $0.title.lowercased() < $1.title.lowercased()
+        }
     }
 
     /// Lists generated projects and snippets under standard macOS Desktop/Documents Echo folders.

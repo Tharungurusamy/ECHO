@@ -67,8 +67,13 @@ public final class ChatPopoverViewModel {
     public typealias InterruptSpeechHandler = @MainActor () -> Void
     public typealias CopyTextHandler = @MainActor (String) -> Void
     public typealias SaveSnippetHandler = @Sendable (_ filename: String, _ content: String) async throws -> String
+    public typealias SaveWorkspaceFileHandler = @Sendable (_ path: String, _ content: String) async throws -> Void
+    public typealias RunCodeFileHandler = @Sendable (_ path: String) async throws -> WorkspaceExecutionOutput
     public typealias OpenInVSCodeHandler = @Sendable (_ targetPath: String) async throws -> Void
     public typealias WorkspaceScanner = @Sendable () -> [WorkspaceFileEntry]
+    public typealias FolderScanner = @Sendable (URL) -> [WorkspaceFileEntry]
+    public typealias FolderPickerHandler = @MainActor () -> URL?
+    public typealias FolderValidator = @Sendable (URL) -> Bool
 
     public private(set) var phase: ChatConversationPhase = .idle
     public private(set) var turns: [ChatConversationTurn] = []
@@ -76,8 +81,15 @@ public final class ChatPopoverViewModel {
     public var isActionModeEnabled: Bool = false
     public private(set) var isWorkspaceExpanded: Bool = false
     public private(set) var workspaceFiles: [WorkspaceFileEntry] = []
+    public private(set) var openedWorkspaceRootPath: String?
     public private(set) var selectedWorkspaceFileId: String?
     public private(set) var selectedWorkspacePreview: String?
+    public var workspaceEditorDraft: String = ""
+    public private(set) var isWorkspaceEditing: Bool = false
+    public private(set) var isWorkspaceSaving: Bool = false
+    public private(set) var isRunningWorkspaceCode: Bool = false
+    public private(set) var consoleOutput: WorkspaceExecutionOutput?
+    public var isConsoleExpanded: Bool = false
     public private(set) var workspaceToast: String?
     public private(set) var errorBanner: String?
     public private(set) var permissionRecoveryURL: URL?
@@ -113,6 +125,16 @@ public final class ChatPopoverViewModel {
         }
     }
 
+    public var hasUnsavedWorkspaceChanges: Bool {
+        guard isWorkspaceEditing, selectedWorkspaceFile != nil else { return false }
+        return workspaceEditorDraft != (selectedWorkspacePreview ?? "")
+    }
+
+    public var selectedWorkspaceFile: WorkspaceFileEntry? {
+        guard let selectedWorkspaceFileId else { return nil }
+        return workspaceFiles.first { $0.id == selectedWorkspaceFileId }
+    }
+
     private let streamHandler: StreamHandler
     private let cancelHandler: CancelHandler
     private let agentTaskHandler: AgentTaskHandler?
@@ -127,8 +149,13 @@ public final class ChatPopoverViewModel {
     private let onInterruptSpeech: InterruptSpeechHandler?
     private let copyTextHandler: CopyTextHandler
     private let saveSnippetHandler: SaveSnippetHandler?
+    private let saveWorkspaceFileHandler: SaveWorkspaceFileHandler?
+    private let runCodeFileHandler: RunCodeFileHandler?
     private let openInVSCodeHandler: OpenInVSCodeHandler?
     private let workspaceScanner: WorkspaceScanner
+    private let folderScanner: FolderScanner
+    private let folderPickerHandler: FolderPickerHandler
+    private let folderValidator: FolderValidator
     public var onWorkspaceExpansionChanged: (@MainActor (Bool) -> Void)?
     private let maxHistoryTurns: Int
     private let sessionId: String
@@ -156,9 +183,18 @@ public final class ChatPopoverViewModel {
             NSPasteboard.general.setString(text, forType: .string)
         },
         saveSnippetHandler: SaveSnippetHandler? = nil,
+        saveWorkspaceFileHandler: SaveWorkspaceFileHandler? = nil,
+        runCodeFileHandler: RunCodeFileHandler? = nil,
         openInVSCodeHandler: OpenInVSCodeHandler? = nil,
         workspaceScanner: @escaping WorkspaceScanner = {
             ChatWorkspaceParser.scanDefaultWorkspaceEntries()
+        },
+        folderScanner: @escaping FolderScanner = { folderURL in
+            ChatWorkspaceParser.scanWorkspaceEntries(in: folderURL)
+        },
+        folderPickerHandler: FolderPickerHandler? = nil,
+        folderValidator: @escaping FolderValidator = { folderURL in
+            ChatWorkspaceParser.isAllowedWorkspaceFolder(folderURL)
         },
         maxHistoryTurns: Int = 24
     ) {
@@ -179,9 +215,28 @@ public final class ChatPopoverViewModel {
         self.onInterruptSpeech = onInterruptSpeech
         self.copyTextHandler = copyTextHandler
         self.saveSnippetHandler = saveSnippetHandler
+        self.saveWorkspaceFileHandler = saveWorkspaceFileHandler
+        self.runCodeFileHandler = runCodeFileHandler
         self.openInVSCodeHandler = openInVSCodeHandler
         self.workspaceScanner = workspaceScanner
+        self.folderScanner = folderScanner
+        self.folderPickerHandler = folderPickerHandler ?? { ChatPopoverViewModel.defaultOpenFolderPicker() }
+        self.folderValidator = folderValidator
         self.maxHistoryTurns = clampedLimit
+    }
+
+    private static func defaultOpenFolderPicker() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open Folder"
+        panel.message = "Choose a folder inside Desktop, Documents, or Downloads for ECHO Workspace."
+        let defaultProjects = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        if FileManager.default.fileExists(atPath: defaultProjects.path) {
+            panel.directoryURL = defaultProjects
+        }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     /// Toggles ECHO's VS-Code-style expandable Workspace drawer and resizes the popover panel cleanly.
@@ -193,8 +248,14 @@ public final class ChatPopoverViewModel {
         onWorkspaceExpansionChanged?(isWorkspaceExpanded)
     }
 
-    /// Refreshes tracked projects and files from Desktop/Documents Echo folders cleanly.
+    /// Refreshes tracked projects and files cleanly (either active opened folder or default Echo folders).
     public func refreshWorkspaceFiles() {
+        if let openedWorkspaceRootPath {
+            let folderURL = URL(fileURLWithPath: openedWorkspaceRootPath, isDirectory: true)
+            let scanned = folderScanner(folderURL)
+            workspaceFiles = Array(scanned.prefix(48))
+            return
+        }
         let scanned = workspaceScanner()
         var merged = workspaceFiles
         for item in scanned where !merged.contains(where: { $0.path == item.path }) {
@@ -203,20 +264,149 @@ public final class ChatPopoverViewModel {
         workspaceFiles = Array(merged.prefix(32))
     }
 
+    /// Prompts for a local Desktop/Documents/Downloads folder and loads its file tree into the Workspace Explorer (`V2.4`).
+    @discardableResult
+    public func openWorkspaceFolder() -> Bool {
+        guard let chosenURL = folderPickerHandler() else {
+            return false
+        }
+        return loadWorkspaceFolder(at: chosenURL)
+    }
+
+    /// Loads an approved Desktop/Documents/Downloads folder into ECHO's Workspace Explorer (`V2.4`).
+    @discardableResult
+    public func loadWorkspaceFolder(at folderURL: URL) -> Bool {
+        guard folderValidator(folderURL) else {
+            errorBanner = "Choose a folder inside Desktop, Documents, or Downloads."
+            return false
+        }
+        let resolved = folderURL.resolvingSymlinksInPath().standardizedFileURL
+        openedWorkspaceRootPath = resolved.path
+        let scanned = folderScanner(resolved)
+        workspaceFiles = Array(scanned.prefix(48))
+        isWorkspaceEditing = false
+        workspaceEditorDraft = ""
+        if let firstFile = workspaceFiles.first(where: { $0.sourceKind != .project && $0.isEditableText }) ?? workspaceFiles.first {
+            selectWorkspaceFile(firstFile)
+        } else {
+            selectedWorkspaceFileId = nil
+            selectedWorkspacePreview = nil
+        }
+        workspaceToast = "Opened \(resolved.lastPathComponent)."
+        return true
+    }
+
+    /// Returns Workspace Explorer from a custom opened folder back to default `EchoProjects`/`EchoSnippets`.
+    public func resetWorkspaceToDefaultFolders() {
+        openedWorkspaceRootPath = nil
+        workspaceFiles = []
+        isWorkspaceEditing = false
+        workspaceEditorDraft = ""
+        refreshWorkspaceFiles()
+        if let first = workspaceFiles.first {
+            selectWorkspaceFile(first)
+        } else {
+            selectedWorkspaceFileId = nil
+            selectedWorkspacePreview = nil
+        }
+    }
+
     /// Selects a tracked Workspace file and loads a safe bounded text preview when readable.
     public func selectWorkspaceFile(_ entry: WorkspaceFileEntry) {
         selectedWorkspaceFileId = entry.id
+        isWorkspaceEditing = false
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDir), !isDir.boolValue else {
             selectedWorkspacePreview = "Project folder: \(entry.path)"
+            workspaceEditorDraft = ""
             return
         }
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: entry.path)),
               let raw = String(data: data.prefix(32 * 1024), encoding: .utf8) else {
             selectedWorkspacePreview = "Preview unavailable for \(entry.title)."
+            workspaceEditorDraft = ""
             return
         }
         selectedWorkspacePreview = raw
+        workspaceEditorDraft = raw
+    }
+
+    /// Toggles inline text editing for the active Workspace file (`V2.4`).
+    public func toggleWorkspaceEditMode() {
+        guard let selected = selectedWorkspaceFile, selected.isEditableText else { return }
+        if !isWorkspaceEditing {
+            workspaceEditorDraft = selectedWorkspacePreview ?? ""
+            isWorkspaceEditing = true
+        } else {
+            workspaceEditorDraft = selectedWorkspacePreview ?? ""
+            isWorkspaceEditing = false
+        }
+    }
+
+    /// Saves edits in the Workspace editor back through `fs.write_file` (`SecurityGate` + `ApprovalSheet`).
+    @discardableResult
+    public func saveWorkspaceDraft() async -> Bool {
+        guard let selected = selectedWorkspaceFile,
+              selected.isEditableText,
+              !isWorkspaceSaving else {
+            return false
+        }
+        guard let handler = saveWorkspaceFileHandler else {
+            errorBanner = "Workspace file save handler is unavailable."
+            return false
+        }
+        isWorkspaceSaving = true
+        defer { isWorkspaceSaving = false }
+        do {
+            try await handler(selected.path, workspaceEditorDraft)
+            selectedWorkspacePreview = workspaceEditorDraft
+            isWorkspaceEditing = false
+            workspaceToast = "Saved \(selected.title)."
+            return true
+        } catch {
+            errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            return false
+        }
+    }
+
+    /// Runs the selected runnable Workspace script (`.py`/`.js`/`.mjs`/`.swift`) via `code.run` (`V2.4`).
+    @discardableResult
+    public func runSelectedWorkspaceCode() async -> WorkspaceExecutionOutput? {
+        guard let selected = selectedWorkspaceFile,
+              selected.isRunnableCode,
+              !isRunningWorkspaceCode else {
+            return nil
+        }
+        if hasUnsavedWorkspaceChanges {
+            let saved = await saveWorkspaceDraft()
+            if !saved {
+                return nil
+            }
+        }
+        guard let handler = runCodeFileHandler else {
+            errorBanner = "Code runner handler is unavailable."
+            return nil
+        }
+        isRunningWorkspaceCode = true
+        isConsoleExpanded = true
+        defer { isRunningWorkspaceCode = false }
+        do {
+            let result = try await handler(selected.path)
+            consoleOutput = result
+            workspaceToast = result.succeeded
+                ? "Ran \(selected.title) (exit 0)."
+                : "Finished \(selected.title) (exit \(result.exitCode))."
+            return result
+        } catch {
+            errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Clears captured Workspace Console stdout/stderr (`V2.4`).
+    public func clearWorkspaceConsole() {
+        consoleOutput = nil
+        isConsoleExpanded = false
     }
 
     /// Opens a Workspace project or file externally via `NSWorkspace`.

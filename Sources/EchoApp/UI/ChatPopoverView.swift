@@ -385,11 +385,22 @@ public struct ChatPopoverView: View {
 
     private var workspaceSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 6) {
                 Label("EXPLORER", systemImage: "chevron.down")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button {
+                    _ = viewModel.openWorkspaceFolder()
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Open Desktop/Documents folder")
+                .accessibilityLabel("Open workspace folder")
+
                 Button {
                     viewModel.refreshWorkspaceFiles()
                 } label: {
@@ -398,17 +409,38 @@ public struct ChatPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help("Refresh EchoProjects & EchoSnippets")
+                .help("Refresh Workspace")
+                .accessibilityLabel("Refresh workspace files")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+
+            if let rootPath = viewModel.openedWorkspaceRootPath {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Color.accentColor)
+                    Text(URL(fileURLWithPath: rootPath).lastPathComponent)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Default") {
+                        viewModel.resetWorkspaceToDefaultFolders()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                    .foregroundStyle(Color.accentColor)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
 
             Divider().opacity(0.35)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if viewModel.workspaceFiles.isEmpty {
-                        Text("Projects you build or code snippets you save appear here.")
+                        Text("Open a folder, build a project, or save snippets to browse, edit, and run code here.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(10)
@@ -446,29 +478,64 @@ public struct ChatPopoverView: View {
                 }
                 .padding(8)
             }
-            .frame(maxHeight: 230)
+            .frame(maxHeight: viewModel.isConsoleExpanded || viewModel.consoleOutput != nil ? 135 : 195)
 
-            if let selectedId = viewModel.selectedWorkspaceFileId,
-               let selected = viewModel.workspaceFiles.first(where: { $0.id == selectedId }) {
+            if let selected = viewModel.selectedWorkspaceFile {
                 Divider().opacity(0.35)
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
+                        if viewModel.hasUnsavedWorkspaceChanges {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6, height: 6)
+                        }
                         Text(selected.title)
                             .font(.caption2.weight(.semibold))
                             .lineLimit(1)
                         Spacer()
-                        Button("Open") {
-                            _ = viewModel.openWorkspaceFileExternally(selected)
+                        if selected.isRunnableCode {
+                            Button {
+                                Task { _ = await viewModel.runSelectedWorkspaceCode() }
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(viewModel.isRunningWorkspaceCode)
+                            .help("Run \(selected.title) in ECHO sandbox")
+                            .accessibilityLabel("Run selected file")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        if selected.isEditableText {
+                            Button(viewModel.isWorkspaceEditing ? "View" : "Edit") {
+                                viewModel.toggleWorkspaceEditMode()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        if viewModel.isWorkspaceEditing {
+                            Button("Save") {
+                                Task { _ = await viewModel.saveWorkspaceDraft() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(!viewModel.hasUnsavedWorkspaceChanges || viewModel.isWorkspaceSaving)
+                        }
                         Button("VS Code") {
                             Task { await viewModel.openPathInVSCode(selected.path) }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                     }
-                    if let preview = viewModel.selectedWorkspacePreview {
+
+                    if viewModel.isWorkspaceEditing {
+                        TextEditor(text: $viewModel.workspaceEditorDraft)
+                            .font(.system(size: 11, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .padding(6)
+                            .frame(minHeight: 110, maxHeight: 210)
+                            .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 6))
+                    } else if let preview = viewModel.selectedWorkspacePreview {
                         ScrollView([.vertical, .horizontal]) {
                             Text(preview)
                                 .font(.system(size: 10.5, design: .monospaced))
@@ -485,10 +552,15 @@ public struct ChatPopoverView: View {
                 Spacer()
             }
 
+            if viewModel.isConsoleExpanded || viewModel.consoleOutput != nil || viewModel.isRunningWorkspaceCode {
+                Divider().opacity(0.35)
+                workspaceConsoleDrawer
+            }
+
             Divider().opacity(0.35)
             HStack(spacing: 6) {
                 Circle().fill(.green).frame(width: 6, height: 6)
-                Text("11 Tools · Web · Local")
+                Text("13 Tools · Editor · Run")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -496,8 +568,74 @@ public struct ChatPopoverView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .frame(width: 235)
+        .frame(width: 265)
         .background(Color.black.opacity(0.12))
+    }
+
+    private var workspaceConsoleDrawer: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Label("CONSOLE", systemImage: "terminal")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if viewModel.isRunningWorkspaceCode {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else if let output = viewModel.consoleOutput {
+                    Text(output.timedOut ? "TIMEOUT" : "exit \(output.exitCode)")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(output.succeeded ? Color.green : Color.orange)
+                    Text("\(Int(output.durationMs.rounded()))ms")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    viewModel.clearWorkspaceConsole()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Clear console output")
+                .accessibilityLabel("Clear workspace console")
+            }
+
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let output = viewModel.consoleOutput {
+                        if !output.stdout.isEmpty {
+                            Text(output.stdout)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        }
+                        if !output.stderr.isEmpty {
+                            Text(output.stderr)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(Color.orange)
+                                .textSelection(.enabled)
+                        }
+                        if output.stdout.isEmpty && output.stderr.isEmpty {
+                            Text("(no output)")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if viewModel.isRunningWorkspaceCode {
+                        Text("Running inside sandbox…")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 105)
+            .padding(6)
+            .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     private func codeBlockCard(language: String, code: String) -> some View {

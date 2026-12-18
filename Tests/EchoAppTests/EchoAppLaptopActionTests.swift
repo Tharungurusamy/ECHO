@@ -694,4 +694,133 @@ struct EchoAppLaptopActionTests {
         #expect(head.face.leftEye.glowWidth > 0.5)
         #expect(head.perceptionBadge.isHidden == true)
     }
+
+    @Test("V2.4 supports workspace folder browsing, inline editing, and sandboxed console output")
+    @MainActor
+    func workspaceEditorAndSafeConsoleRunner() async throws {
+        // 1. Verify BridgeAgentTaskStepResponse decodes typed step output payloads.
+        let stepJSON = """
+        {
+          "id": "step_1",
+          "task_id": "task_1",
+          "step_index": 0,
+          "title": "Run main.py",
+          "tool_name": "code.run",
+          "risk_tier": 3,
+          "status": "completed",
+          "error_message": null,
+          "output": {
+            "path": "/Users/tharun/Desktop/EchoProjects/calc/main.py",
+            "interpreter": "python3",
+            "exit_code": 0,
+            "stdout": "42\\n",
+            "stderr": "",
+            "timed_out": false,
+            "truncated": false,
+            "duration_ms": 18.4,
+            "ok": true
+          }
+        }
+        """
+        let decodedStep = try JSONDecoder().decode(BridgeAgentTaskStepResponse.self, from: Data(stepJSON.utf8))
+        #expect(decodedStep.output?["interpreter"]?.stringValue == "python3")
+        #expect(decodedStep.output?["exit_code"]?.intValue == 0)
+        #expect(decodedStep.output?["stdout"]?.stringValue == "42\n")
+
+        // 2. Verify folder containment & recursive tree scan (skips dotfiles & symlinks).
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-v24-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let fakeHome = tempRoot.appendingPathComponent("Home", isDirectory: true)
+        let desktopFolder = fakeHome.appendingPathComponent("Desktop/MyApp", isDirectory: true)
+        let srcFolder = desktopFolder.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: srcFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let pyFile = srcFolder.appendingPathComponent("main.py")
+        try "print('v1')\n".write(to: pyFile, atomically: true, encoding: .utf8)
+        let dotFile = desktopFolder.appendingPathComponent(".secret.py")
+        try "print('secret')\n".write(to: dotFile, atomically: true, encoding: .utf8)
+        let symlinkFile = desktopFolder.appendingPathComponent("link.py")
+        try FileManager.default.createSymbolicLink(at: symlinkFile, withDestinationURL: pyFile)
+
+        #expect(ChatWorkspaceParser.isAllowedWorkspaceFolder(desktopFolder, homeURL: fakeHome) == true)
+        #expect(ChatWorkspaceParser.isAllowedWorkspaceFolder(fakeHome.appendingPathComponent(".ssh"), homeURL: fakeHome) == false)
+
+        let scanned = ChatWorkspaceParser.scanWorkspaceEntries(in: desktopFolder)
+        #expect(scanned.contains(where: { $0.title == "src/main.py" && $0.isRunnableCode && $0.isEditableText }))
+        #expect(!scanned.contains(where: { $0.title.contains(".secret") || $0.title.contains("link.py") }))
+
+        // 3. Verify ChatPopoverViewModel open folder -> edit -> auto-save & run -> clear console.
+        final class RunnerLog: @unchecked Sendable {
+            private let lock = NSLock()
+            var savedWrites: [(String, String)] = []
+            var runPaths: [String] = []
+
+            func recordWrite(path: String, content: String) {
+                lock.lock()
+                savedWrites.append((path, content))
+                lock.unlock()
+            }
+
+            func recordRun(path: String) {
+                lock.lock()
+                runPaths.append(path)
+                lock.unlock()
+            }
+        }
+        let log = RunnerLog()
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "r", status: "cancelled") },
+            saveWorkspaceFileHandler: { path, content in
+                try content.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+                log.recordWrite(path: path, content: content)
+            },
+            runCodeFileHandler: { path in
+                log.recordRun(path: path)
+                return WorkspaceExecutionOutput(
+                    path: path,
+                    interpreter: "python3",
+                    exitCode: 0,
+                    stdout: "v2\n",
+                    stderr: "",
+                    timedOut: false,
+                    truncated: false,
+                    durationMs: 12.0
+                )
+            },
+            folderPickerHandler: { desktopFolder },
+            folderValidator: { ChatWorkspaceParser.isAllowedWorkspaceFolder($0, homeURL: fakeHome) }
+        )
+
+        // Rejected folder outside Desktop/Documents/Downloads raises friendly banner.
+        #expect(vm.loadWorkspaceFolder(at: fakeHome.appendingPathComponent(".ssh")) == false)
+        #expect(vm.errorBanner?.contains("Desktop") == true)
+        vm.dismissError()
+
+        // Valid folder loads files and selects main.py.
+        #expect(vm.openWorkspaceFolder() == true)
+        #expect(vm.selectedWorkspaceFile?.title == "src/main.py")
+        #expect(vm.selectedWorkspacePreview == "print('v1')\n")
+
+        // Edit draft tracks dirty flag, and runSelectedWorkspaceCode saves first then executes cleanly.
+        vm.toggleWorkspaceEditMode()
+        #expect(vm.isWorkspaceEditing == true)
+        vm.workspaceEditorDraft = "print('v2')\n"
+        #expect(vm.hasUnsavedWorkspaceChanges == true)
+
+        let runResult = await vm.runSelectedWorkspaceCode()
+        #expect(runResult?.succeeded == true)
+        #expect(log.savedWrites.count == 1)
+        #expect(log.runPaths.count == 1)
+        #expect(vm.isWorkspaceEditing == false)
+        #expect(vm.hasUnsavedWorkspaceChanges == false)
+        #expect(vm.isConsoleExpanded == true)
+        #expect(vm.consoleOutput?.stdout == "v2\n")
+
+        vm.clearWorkspaceConsole()
+        #expect(vm.consoleOutput == nil)
+        #expect(vm.isConsoleExpanded == false)
+    }
 }

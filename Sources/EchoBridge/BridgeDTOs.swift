@@ -2507,6 +2507,7 @@ public struct BridgeAgentTaskStepResponse: Codable, Equatable, Identifiable, Sen
     public let riskTier: Int
     public let status: String
     public let errorMessage: String?
+    public let output: [String: BridgeJSONValue]?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -2517,6 +2518,7 @@ public struct BridgeAgentTaskStepResponse: Codable, Equatable, Identifiable, Sen
         case riskTier = "risk_tier"
         case status
         case errorMessage = "error_message"
+        case output
     }
 }
 
