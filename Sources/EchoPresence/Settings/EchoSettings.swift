@@ -79,6 +79,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
     public var perceptionCustomDenylistBundleIDs: [String]
     public var isAdaptiveBanditScoringEnabled: Bool
     public var isBehaviourShadowModeEnabled: Bool
+    public var isWebResearchEnabled: Bool
 
     public init(
         isDesktopPresenceVisible: Bool = true,
@@ -109,7 +110,8 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         isPerceptionMultimodalConsentEnabled: Bool = false,
         perceptionCustomDenylistBundleIDs: [String] = [],
         isAdaptiveBanditScoringEnabled: Bool = false,
-        isBehaviourShadowModeEnabled: Bool = false
+        isBehaviourShadowModeEnabled: Bool = false,
+        isWebResearchEnabled: Bool = true
     ) {
         self.isDesktopPresenceVisible = isDesktopPresenceVisible
         self.isAutonomousBehaviorEnabled = isAutonomousBehaviorEnabled
@@ -140,6 +142,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.perceptionCustomDenylistBundleIDs = Self.normalizeBundleIDList(perceptionCustomDenylistBundleIDs)
         self.isAdaptiveBanditScoringEnabled = isAdaptiveBanditScoringEnabled
         self.isBehaviourShadowModeEnabled = isBehaviourShadowModeEnabled
+        self.isWebResearchEnabled = isWebResearchEnabled
     }
 
     private static func normalizeBundleIDList(_ rawIDs: [String]) -> [String] {
@@ -194,7 +197,8 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             isPerceptionMultimodalConsentEnabled: isPerceptionMultimodalConsentEnabled,
             perceptionCustomDenylistBundleIDs: perceptionCustomDenylistBundleIDs,
             isAdaptiveBanditScoringEnabled: isAdaptiveBanditScoringEnabled,
-            isBehaviourShadowModeEnabled: isBehaviourShadowModeEnabled
+            isBehaviourShadowModeEnabled: isBehaviourShadowModeEnabled,
+            isWebResearchEnabled: isWebResearchEnabled
         )
     }
 
@@ -258,7 +262,9 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             isAdaptiveBanditScoringEnabled: try container.decodeIfPresent(Bool.self, forKey: .isAdaptiveBanditScoringEnabled)
                 ?? defaults.isAdaptiveBanditScoringEnabled,
             isBehaviourShadowModeEnabled: try container.decodeIfPresent(Bool.self, forKey: .isBehaviourShadowModeEnabled)
-                ?? defaults.isBehaviourShadowModeEnabled
+                ?? defaults.isBehaviourShadowModeEnabled,
+            isWebResearchEnabled: try container.decodeIfPresent(Bool.self, forKey: .isWebResearchEnabled)
+                ?? defaults.isWebResearchEnabled
         )
     }
 
@@ -292,5 +298,6 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         case perceptionCustomDenylistBundleIDs
         case isAdaptiveBanditScoringEnabled
         case isBehaviourShadowModeEnabled
+        case isWebResearchEnabled
     }
 }

@@ -1924,7 +1924,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     systemPromptProvider: { [weak self] in
                         let preset = self?.settingsStore.settings.personalityPreset.rawValue ?? "balanced"
-                        return "You are ECHO, a friendly, quick-witted macOS desktop companion running locally (style: \(preset)). Talk naturally like a sharp, helpful friend — warm, direct, and concise. Never sound robotic or say 'As an AI'. IMPORTANT: In regular chat you do not launch apps, browse URLs, or edit files yourself — never claim you launched an app (like Safari) or searched a folder unless an actual Desktop Action confirmed it, and never write 'Planning desktop action'."
+                        return "You are ECHO, a friendly, quick-witted macOS desktop companion running locally (style: \(preset)). Talk naturally like a sharp, helpful friend — warm, direct, and concise. Never sound robotic or say 'As an AI'. When Live Web & Wikipedia Research Context is provided, synthesize it clearly with inline citations like [1]. In regular chat without Action mode, never claim you launched an app or modified local files yourself, and never write 'Planning desktop action'."
+                    },
+                    webResearchEnabledProvider: { [weak self] in
+                        self?.settingsStore.settings.isWebResearchEnabled ?? true
                     },
                     onTurnsChanged: onTurnsChanged,
                     onVoiceToggleHandler: { [weak self] in

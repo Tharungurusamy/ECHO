@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.2B — Free Wikipedia & SSRF-Hardened Internet Research (`2026-12-18`)
+- **Added:** `backend/echo_core/tools/web_research.py` (`WebResearchClient`, `validate_public_web_url`, MediaWiki/DuckDuckGo/HTML page extractors, `decide_chat_web_research`) and `backend/tests/test_v2_2b_web_research.py`.
+- **Modified:** Added `allow_public_web_read` + `validate_public_url` (`gate.py`); registered Tier-0 `web.wikipedia`, `web.search`, and `web.fetch_page` (`builtin.py`, `tools/__init__.py`, `tools=9`); added fast-path planning & formatting (`planner.py`, `reporter.py`); wired `/v1/cognitive/chat` live web grounding + clickable `https://` citations across `schemas.py`, `app.py`, `EchoSettings.swift`, `BridgeDTOs.swift`, `SettingsView.swift`, `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, `AppDelegate.swift`, `test_builtin_tools_and_scenario_f.py`, and `EchoAppLaptopActionTests.swift` (`ADR-085`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `250/250` Swift tests in `59` suites `26.296s`, `0` Swift warnings, Ruff clean, `134/134` `pytest` `60.04s`, `CODESIGN_STRICT_OK`); live `dist/Echo.app` (`PID 12481`) verified `tools=9` and live Wikipedia/web lookups cleanly.
+
 ## Post-v1.0 V2.2A — Multi-Engine AI Routing, Long-Chat Idle-Stall Streaming & Text-First Defaults (`2026-12-18`)
 - **Added:** `backend/tests/test_v2_2a_multi_engine_and_resilience.py` testing custom endpoint config, 503 primary -> fallback failover, 12-turn sliding memory cap, and idle-stall chunk streaming.
 - **Modified:** Added `ProviderKind.CUSTOM` (`custom`), `fallback_provider` pre-first-token failover, idle-stall chunk timeouts, explicit `httpx.Timeout`, and `short_term_memory.to_chat_messages(..., limit=12)` (`types.py`, `openai_compatible.py`, `resilience.py`, `router.py`, `schemas.py`, `app.py`); added `.custom`, `supportsOptionalAPIKey`, `llmCustomBaseURL`, `llmFallbackProviderId`, `isAutoReadRepliesEnabled = false`, endpoint presets, fallback picker, `120.0s` UDS timeout, and TTS gate (`KeychainStore.swift`, `EchoSettings.swift`, `BridgeDTOs.swift`, `UDSClient.swift`, `SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`, `EchoAppLaptopActionTests.swift`, `EchoAppL3Tests.swift`) (`ADR-084`).

@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A` Multi-Engine AI & Text-First (`ADR-073`–`ADR-084`)** — Multi-engine OpenAI-compatible/MLX/LM Studio/Ollama/Cloud routing with primary->fallback failover, idle-stall chunk streaming & 12-turn context window, text-first defaults (`isAutoReadRepliesEnabled = false`), `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`249/249` Swift tests across `59` suites in `26.980s` sequential `--no-parallel`**, `0` Swift warnings, **`131/131` `pytest` in `59.90s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A` + `V2.2B` (`ADR-073`–`ADR-085`)** — Multi-engine AI routing, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.wikipedia`, `web.search`, `web.fetch_page`, `tools=9`) + clickable `https://` chat citations, `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`250/250` Swift tests across `59` suites in `26.296s` sequential `--no-parallel`**, `0` Swift warnings, **`134/134` `pytest` in `60.04s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-18 — Post-v1.0 `V2.2B`: Free Wikipedia & SSRF-Hardened Internet Research (`ADR-085`)
+- **Goal:** Connect ECHO cleanly to Wikipedia and the public web for cited research in chat and read-only agent workflows without compromising SSRF boundaries (`ADR-085`).
+- **Files Created:** `backend/echo_core/tools/web_research.py`, `backend/tests/test_v2_2b_web_research.py`.
+- **Files Modified:** `backend/echo_core/security/gate.py`, `backend/echo_core/tools/{__init__.py,builtin.py}`, `backend/echo_core/agents/{planner.py,reporter.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `backend/tests/test_builtin_tools_and_scenario_f.py`, `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoBridge/BridgeDTOs.swift`, `Sources/EchoApp/{AppDelegate.swift,UI/SettingsView.swift,UI/ChatPopoverViewModel.swift,UI/ChatPopoverView.swift}`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-085`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`250/250` Swift tests in `59` suites (`26.296s`)**, `0` Swift warnings, Ruff clean, **`134/134` `pytest` (`60.04s`)**, `Build complete (5.18s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` (`PID 12481`) verified `/v1/health` `tools=9` and live MediaWiki / web research results cleanly.
 
 ### 2026-12-18 — Post-v1.0 `V2.2A`: Multi-Engine AI Routing, Long-Chat Idle-Stall Streaming & Text-First Defaults (`ADR-084`)
 - **Goal:** Decouple ECHO from single-engine `ollama_local` via custom endpoints + primary/fallback failover, fix long-chat timeouts/history bloat, and default chat replies to text-first (`isAutoReadRepliesEnabled = false`) (`ADR-084`).

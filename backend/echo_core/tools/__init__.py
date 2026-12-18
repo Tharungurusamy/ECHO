@@ -20,6 +20,14 @@ from echo_core.tools.builtin import (
     RagQueryInput,
     RagQueryOutput,
     UrlLauncher,
+    WebFetchPageInput,
+    WebFetchPageOutput,
+    WebSearchHitItem,
+    WebSearchInput,
+    WebSearchOutput,
+    WebWikipediaHit,
+    WebWikipediaInput,
+    WebWikipediaOutput,
     register_builtin_tools,
 )
 from echo_core.tools.registry import (
@@ -33,6 +41,7 @@ from echo_core.tools.registry import (
     ValidatedToolCall,
 )
 from echo_core.tools.types import RiskTier
+from echo_core.tools.web_research import WebResearchClient, WebResearchError
 
 __all__ = [
     "AppLauncher",
@@ -63,5 +72,15 @@ __all__ = [
     "UnregisteredToolError",
     "UrlLauncher",
     "ValidatedToolCall",
+    "WebFetchPageInput",
+    "WebFetchPageOutput",
+    "WebResearchClient",
+    "WebResearchError",
+    "WebSearchHitItem",
+    "WebSearchInput",
+    "WebSearchOutput",
+    "WebWikipediaHit",
+    "WebWikipediaInput",
+    "WebWikipediaOutput",
     "register_builtin_tools",
 ]

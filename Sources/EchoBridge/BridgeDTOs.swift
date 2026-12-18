@@ -464,6 +464,8 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
     public let includeMemoryContext: Bool
     public let includeRagContext: Bool
     public let ragCollections: [String]?
+    public let includeWebContext: Bool
+    public let webResearchMode: String
     public let tier: String?
     public let systemPrompt: String?
     public let contextBlocks: [BridgePromptContextBlock]
@@ -483,6 +485,8 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         case includeMemoryContext = "include_memory_context"
         case includeRagContext = "include_rag_context"
         case ragCollections = "rag_collections"
+        case includeWebContext = "include_web_context"
+        case webResearchMode = "web_research_mode"
         case tier
         case systemPrompt = "system_prompt"
         case contextBlocks = "context_blocks"
@@ -503,6 +507,8 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         includeMemoryContext: Bool = true,
         includeRagContext: Bool = true,
         ragCollections: [String]? = nil,
+        includeWebContext: Bool = true,
+        webResearchMode: String = "auto",
         tier: String? = nil,
         systemPrompt: String? = nil,
         contextBlocks: [BridgePromptContextBlock] = [],
@@ -521,6 +527,8 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         self.includeMemoryContext = includeMemoryContext
         self.includeRagContext = includeRagContext
         self.ragCollections = ragCollections
+        self.includeWebContext = includeWebContext
+        self.webResearchMode = webResearchMode
         self.tier = tier
         self.systemPrompt = systemPrompt
         self.contextBlocks = contextBlocks
@@ -542,6 +550,8 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         self.includeMemoryContext = try container.decodeIfPresent(Bool.self, forKey: .includeMemoryContext) ?? true
         self.includeRagContext = try container.decodeIfPresent(Bool.self, forKey: .includeRagContext) ?? true
         self.ragCollections = try container.decodeIfPresent([String].self, forKey: .ragCollections)
+        self.includeWebContext = try container.decodeIfPresent(Bool.self, forKey: .includeWebContext) ?? true
+        self.webResearchMode = try container.decodeIfPresent(String.self, forKey: .webResearchMode) ?? "auto"
         self.tier = try container.decodeIfPresent(String.self, forKey: .tier)
         self.systemPrompt = try container.decodeIfPresent(String.self, forKey: .systemPrompt)
         self.contextBlocks = try container.decodeIfPresent([BridgePromptContextBlock].self, forKey: .contextBlocks) ?? []

@@ -221,6 +221,7 @@ from echo_core.tools import (
     ToolValidationError,
     UnregisteredToolError,
     UrlLauncher,
+    WebResearchClient,
     register_builtin_tools,
 )
 from echo_core.voice import (
@@ -243,6 +244,7 @@ def create_app(
     tts_service: TTSService | None = None,
     tool_registry: ToolRegistry | None = None,
     register_default_tools: bool = True,
+    web_client: WebResearchClient | None = None,
     app_launcher: AppLauncher | None = None,
     url_launcher: UrlLauncher | None = None,
     security_policy: SecurityPolicyConfig | None = None,
@@ -321,12 +323,14 @@ def create_app(
         audit_logger=tool_audit_logger,
     )
     resolved_verifier = verifier or Verifier()
+    resolved_web_client = web_client or WebResearchClient()
     if tool_registry is None and register_default_tools:
         register_builtin_tools(
             registry=resolved_tool_registry,
             security_gate=resolved_security_gate,
             verifier=resolved_verifier,
             rag_retriever=rag_retriever,
+            web_client=resolved_web_client,
             app_launcher=app_launcher,
             url_launcher=url_launcher,
         )
@@ -431,6 +435,7 @@ def create_app(
         app.state.guarded_executor = guarded_executor
         app.state.approval_manager = resolved_approval_manager
         app.state.security_gate = resolved_security_gate
+        app.state.web_client = resolved_web_client
         app.state.voice_service = resolved_voice_service
         app.state.tts_service = resolved_tts_service
         app.state.policy_delta_engine = policy_delta_engine
@@ -1042,6 +1047,32 @@ def create_app(
                             if packed_rag.context_blocks:
                                 effective_blocks.extend(packed_rag.context_blocks)
 
+                web_citations: list[dict[str, Any]] = []
+                if (
+                    payload.include_web_context
+                    and payload.web_research_mode != "off"
+                    and latest_user_query
+                ):
+                    try:
+                        web_research = await resolved_web_client.research_for_chat(
+                            latest_user_query,
+                            mode=payload.web_research_mode,
+                            limit=payload.web_max_results,
+                            timeout_seconds=4.5,
+                        )
+                        if web_research.context_blocks:
+                            effective_blocks.extend(web_research.context_blocks)
+                        if web_research.citations:
+                            citation_offset = len(packed_rag.citations)
+                            for offset_idx, raw_cit in enumerate(
+                                web_research.citations, start=1
+                            ):
+                                item = dict(raw_cit)
+                                item["citation_index"] = citation_offset + offset_idx
+                                web_citations.append(item)
+                    except Exception as exc:
+                        logger.warning("Optional live web research skipped (%s)", exc)
+
                 outbound_messages: list[ChatMessage] = list(payload.messages)
                 if session_id and payload.include_memory_context:
                     prior_turns = short_term_memory.to_chat_messages(session_id, limit=12)
@@ -1104,10 +1135,11 @@ def create_app(
                     "trimmed_turn_count": trimmed_turns,
                     "dropped_context_count": dropped_context,
                 }
-                if packed_rag.citations:
-                    metadata_payload["citations"] = [
-                        citation.to_dict() for citation in packed_rag.citations
-                    ]
+                merged_citations = [
+                    citation.to_dict() for citation in packed_rag.citations
+                ] + web_citations
+                if merged_citations:
+                    metadata_payload["citations"] = merged_citations
                 yield _format_sse("metadata", metadata_payload)
 
                 next_token_index = 0

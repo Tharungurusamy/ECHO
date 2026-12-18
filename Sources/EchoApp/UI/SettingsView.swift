@@ -418,6 +418,15 @@ public struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(banner.isError ? Color.orange : Color.green)
                 }
+
+                Toggle(
+                    "Free Wikipedia & Web Research",
+                    isOn: Binding(
+                        get: { viewModel.settings.isWebResearchEnabled },
+                        set: { value in viewModel.updateSettings { $0.isWebResearchEnabled = value } }
+                    )
+                )
+                .help("Automatically research Wikipedia and public web sources when asking factual or web questions in chat.")
             }
 
             Section("Voice & Audio") {

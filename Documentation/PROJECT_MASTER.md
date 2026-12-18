@@ -2,7 +2,7 @@
 
 > **Operating Policy:** Single-Agent Operating Policy (`ECHO Principal Agent` / `echo_principal_engineer`; zero second agent, zero parallel/background coding agents, zero Swarm).  
 > **Source of Truth Priority:** `(1) Actual repository state -> (2) Verified tests & build results -> (3) Approved architecture decisions -> (4) Verified milestone reports -> (5) Session records & discussion summaries`.  
-> **Last Verified Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A` (`ADR-073`–`ADR-084`)** — Multi-engine AI (`custom` + primary->fallback failover), idle-stall streaming & 12-turn context window, text-first replies (`isAutoReadRepliesEnabled = false`), `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`249/249` Swift tests (`59` suites in `26.980s` sequential `--no-parallel`, `0` warnings)** · **`131/131` `pytest` (`59.90s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
+> **Last Verified Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A` + `V2.2B` (`ADR-073`–`ADR-085`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.wikipedia`, `web.search`, `web.fetch_page`, `tools=9`) + clickable `https://` citations, `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`250/250` Swift tests (`59` suites in `26.296s` sequential `--no-parallel`, `0` warnings)** · **`134/134` `pytest` (`60.04s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
 
 ---
 
@@ -13,7 +13,7 @@
 | [`PROJECT_MASTER.md`](PROJECT_MASTER.md) | Authoritative overview, baseline metrics, target architecture index, and governance rules. |
 | [`ROADMAP.md`](ROADMAP.md) | 16-phase / 64-milestone dependency roadmap (`PHASE-A`–`PHASE-P`) and completion statuses. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Dual-runtime (`Echo.app` Swift 6 + `echo_core` Python 3.12) modules, IPC, and storage boundaries. |
-| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-084`). |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-085`). |
 | [`CHANGELOG.md`](CHANGELOG.md) | Verified milestone changelog recording only tested and inspected implementations. |
 | [`BUG_TRACKER.md`](BUG_TRACKER.md) | Observed defects, root causes, regressions, and verified resolutions. |
 | [`TEST_HISTORY.md`](TEST_HISTORY.md) | Chronological build, Swift Testing, Ruff, pytest, codesign, and live smoke verification history. |
@@ -48,4 +48,4 @@
 
 ## 3. Next Sequential Task Awaiting Approval
 
-- **Stage `V2.2A` (Multi-Engine AI, Idle-Stall Streaming & Text-First Defaults) COMPLETED & VERIFIED.** Awaiting explicit user approval to begin **Stage `V2.2B` (Free Internet & Wikipedia Research tools)**.
+- **Stage `V2.2B` (Free Wikipedia & Internet Research) COMPLETED & VERIFIED.** Awaiting explicit user approval to begin **Stage `V2.2C` (Project & Game File Builder + Auto-Launch)**.

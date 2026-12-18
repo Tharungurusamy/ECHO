@@ -18,6 +18,7 @@ from echo_core.logging_utils import redact_secrets
 from echo_core.rag.retriever import HybridRetriever
 from echo_core.tools.registry import ToolRegistry, ToolSpec
 from echo_core.tools.types import RiskTier
+from echo_core.tools.web_research import WebResearchClient, WebResearchError
 
 if TYPE_CHECKING:
     from echo_core.agents.verifier import Verifier
@@ -248,6 +249,75 @@ class BrowserOpenUrlOutput(BaseModel):
     ok: bool = True
 
 
+class WebWikipediaInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=300)
+    limit: int = Field(default=3, ge=1, le=8)
+    lang: str = Field(default="en", min_length=2, max_length=8)
+
+
+class WebWikipediaHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    url: str
+    snippet: str
+    extract: str
+    page_id: int | None = None
+
+
+class WebWikipediaOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    lang: str
+    hits: list[WebWikipediaHit] = Field(default_factory=list)
+    count: int = 0
+
+
+class WebSearchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=300)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class WebSearchHitItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    url: str
+    snippet: str
+    source: str = "duckduckgo"
+
+
+class WebSearchOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    hits: list[WebSearchHitItem] = Field(default_factory=list)
+    count: int = 0
+
+
+class WebFetchPageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=1000)
+    max_chars: int = Field(default=4000, ge=200, le=16_000)
+
+
+class WebFetchPageOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    final_url: str
+    title: str | None = None
+    content_type: str
+    excerpt: str
+    truncated: bool = False
+
+
 async def _default_macos_app_launcher(app_name: str, target_path: Path | None) -> bool:
     cmd = ["/usr/bin/open", "-a", app_name]
     if target_path is not None:
@@ -294,15 +364,17 @@ def register_builtin_tools(
     security_gate: SecurityGate,
     verifier: Verifier | None = None,
     rag_retriever: HybridRetriever | None = None,
+    web_client: WebResearchClient | None = None,
     allowed_apps: frozenset[str] = DEFAULT_ALLOWED_APPS,
     app_launcher: AppLauncher | None = None,
     url_launcher: UrlLauncher | None = None,
 ) -> list[ToolSpec]:
-    """Register ECHO's 6 core Tier 0–2 tools and post-condition checks onto `registry`."""
+    """Register ECHO's 9 core Tier 0–2 tools and post-condition checks onto `registry`."""
     from echo_core.security.gate import PathContainmentError, SecurityGateError
 
     resolved_app_launcher = app_launcher or _default_macos_app_launcher
     resolved_url_launcher = url_launcher or _default_macos_url_launcher
+    resolved_web_client = web_client or WebResearchClient()
     normalized_apps = {name.strip().lower(): name.strip() for name in allowed_apps if name.strip()}
 
     def _handle_fs_search(args: FsSearchInput) -> FsSearchOutput:
@@ -493,6 +565,79 @@ def register_builtin_tools(
             ok=opened_ok,
         )
 
+    async def _handle_web_wikipedia(args: WebWikipediaInput) -> WebWikipediaOutput:
+        try:
+            hits = await resolved_web_client.search_wikipedia(
+                args.query,
+                limit=args.limit,
+                lang=args.lang,
+            )
+        except WebResearchError as exc:
+            raise SecurityGateError(exc.code, exc.message) from exc
+        except Exception as exc:
+            raise SecurityGateError("wikipedia_lookup_failed", str(exc)) from exc
+        serialized = [
+            WebWikipediaHit(
+                title=h.title,
+                url=h.url,
+                snippet=h.snippet,
+                extract=h.extract,
+                page_id=h.page_id,
+            )
+            for h in hits
+        ]
+        return WebWikipediaOutput(
+            query=args.query,
+            lang=args.lang.strip().lower(),
+            hits=serialized,
+            count=len(serialized),
+        )
+
+    async def _handle_web_search(args: WebSearchInput) -> WebSearchOutput:
+        try:
+            hits = await resolved_web_client.search_web(
+                args.query,
+                limit=args.limit,
+            )
+        except WebResearchError as exc:
+            raise SecurityGateError(exc.code, exc.message) from exc
+        except Exception as exc:
+            raise SecurityGateError("web_search_failed", str(exc)) from exc
+        serialized = [
+            WebSearchHitItem(
+                title=h.title,
+                url=h.url,
+                snippet=h.snippet,
+                source=h.source,
+            )
+            for h in hits
+        ]
+        return WebSearchOutput(
+            query=args.query,
+            hits=serialized,
+            count=len(serialized),
+        )
+
+    async def _handle_web_fetch_page(args: WebFetchPageInput) -> WebFetchPageOutput:
+        checked_url = security_gate.validate_public_url(args.url)
+        try:
+            page = await resolved_web_client.fetch_page(
+                checked_url,
+                max_chars=args.max_chars,
+            )
+        except WebResearchError as exc:
+            raise SecurityGateError(exc.code, exc.message) from exc
+        except Exception as exc:
+            raise SecurityGateError("web_fetch_failed", str(exc)) from exc
+        return WebFetchPageOutput(
+            url=page.url,
+            final_url=page.final_url,
+            title=page.title,
+            content_type=page.content_type,
+            excerpt=page.excerpt,
+            truncated=page.truncated,
+        )
+
     specs = [
         ToolSpec(
             name="fs.search",
@@ -517,6 +662,30 @@ def register_builtin_tools(
             input_model=RagQueryInput,
             output_model=RagQueryOutput,
             handler=_handle_rag_query,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="web.wikipedia",
+            description="Search Wikipedia articles and return clean extracts/URLs (read-only).",
+            risk_tier=RiskTier.READ_ONLY,
+            input_model=WebWikipediaInput,
+            output_model=WebWikipediaOutput,
+            handler=_handle_web_wikipedia,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="web.search",
+            description="Search the public Internet for free links and snippets (read-only).",
+            risk_tier=RiskTier.READ_ONLY,
+            input_model=WebSearchInput,
+            output_model=WebSearchOutput,
+            handler=_handle_web_search,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="web.fetch_page",
+            description="Fetch readable text from a public HTTP/HTTPS URL (SSRF-safe, read-only).",
+            risk_tier=RiskTier.READ_ONLY,
+            input_model=WebFetchPageInput,
+            output_model=WebFetchPageOutput,
+            handler=_handle_web_fetch_page,  # type: ignore[arg-type]
         ),
         ToolSpec(
             name="fs.organize",
@@ -561,6 +730,19 @@ def register_builtin_tools(
             "fs.search",
             lambda out, _args: isinstance(out, FsSearchOutput)
             and os.path.isdir(out.root),
+        )
+        verifier.register_post_condition(
+            "web.wikipedia",
+            lambda out, _args: isinstance(out, WebWikipediaOutput),
+        )
+        verifier.register_post_condition(
+            "web.search",
+            lambda out, _args: isinstance(out, WebSearchOutput),
+        )
+        verifier.register_post_condition(
+            "web.fetch_page",
+            lambda out, _args: isinstance(out, WebFetchPageOutput)
+            and bool(out.final_url),
         )
 
     return specs

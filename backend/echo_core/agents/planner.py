@@ -144,6 +144,22 @@ class Planner:
                     used_llm=False,
                 )
 
+        if not any(sep in cleaned_goal.lower() for sep in (" and ", " then ", ", ")):
+            direct_web = self._match_direct_web_research(cleaned_goal)
+            if direct_web is not None and self.registry.contains(direct_web.tool_name):
+                spec = self.registry.get(direct_web.tool_name)
+                if max_risk_tier is None or spec.risk_tier <= max_risk_tier:
+                    try:
+                        web_steps = self._validate_steps([direct_web])
+                        return TaskPlan(
+                            goal=cleaned_goal,
+                            steps=web_steps,
+                            rationale=f"Direct web research step: {direct_web.tool_name}.",
+                            used_llm=False,
+                        )
+                    except PlannerError:
+                        pass
+
         if self.neural_router is not None and not any(
             sep in cleaned_goal.lower() for sep in (" and ", " then ", ", ")
         ):
@@ -240,6 +256,7 @@ class Planner:
             f"- Allowed file roots (always pass exact paths): {roots_text}\n"
             f"- Allowed apps for `app.open`: {apps_text}\n"
             f"- Allowed HTTPS domains for `browser.open_url`: {domains_text}\n"
+            "- Free read-only web research tools: `web.wikipedia`, `web.search`, `web.fetch_page`\n"
             f"Only call tools from this catalog:\n"
             f"{json.dumps(tool_catalog, ensure_ascii=False)}"
         )
@@ -270,6 +287,31 @@ class Planner:
             return None
         normalized_apps = {name.lower(): name for name in DEFAULT_ALLOWED_APPS}
         return resolve_allowed_app_name(candidate, normalized_apps)
+
+    @staticmethod
+    def _match_direct_web_research(goal: str) -> PlannedStep | None:
+        from echo_core.tools.web_research import decide_chat_web_research
+
+        decision = decide_chat_web_research(goal, mode="auto")
+        if not decision.should_research or decision.strategy is None:
+            return None
+        if decision.strategy == "fetch":
+            return PlannedStep(
+                title="Fetch public web page",
+                tool_name="web.fetch_page",
+                tool_args={"url": decision.query_or_url},
+            )
+        if decision.strategy == "wikipedia":
+            return PlannedStep(
+                title="Search Wikipedia",
+                tool_name="web.wikipedia",
+                tool_args={"query": decision.query_or_url},
+            )
+        return PlannedStep(
+            title="Search the web",
+            tool_name="web.search",
+            tool_args={"query": decision.query_or_url},
+        )
 
     @staticmethod
     def _extract_json_object(raw_text: str) -> str:

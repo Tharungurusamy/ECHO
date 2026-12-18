@@ -409,4 +409,108 @@ struct EchoAppLaptopActionTests {
         #expect(vm.selectedFallbackProvider == .gemini)
         #expect(vm.settings.llmFallbackProviderId == "gemini")
     }
+
+    @Test("V2.2B enables Wikipedia & free web research by default and opens https citations cleanly")
+    @MainActor
+    func webResearchSettingsAndCitationHandling() async throws {
+        let defaults = EchoSettings.default
+        #expect(defaults.isWebResearchEnabled == true)
+
+        // Legacy settings JSON omitting isWebResearchEnabled still defaults cleanly to true.
+        let legacyData = Data(#"{"llmProviderId":"ollama_local"}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(EchoSettings.self, from: legacyData)
+        #expect(decodedLegacy.isWebResearchEnabled == true)
+
+        final class RequestRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [BridgeCognitiveChatRequest] = []
+            private var webEnabledFlag = false
+
+            func append(_ item: BridgeCognitiveChatRequest) {
+                lock.lock()
+                items.append(item)
+                lock.unlock()
+            }
+
+            func setWebEnabled(_ enabled: Bool) {
+                lock.lock()
+                webEnabledFlag = enabled
+                lock.unlock()
+            }
+
+            func isWebEnabled() -> Bool {
+                lock.lock()
+                let value = webEnabledFlag
+                lock.unlock()
+                return value
+            }
+
+            func snapshot() -> [BridgeCognitiveChatRequest] {
+                lock.lock()
+                let copy = items
+                lock.unlock()
+                return copy
+            }
+        }
+
+        let recorder = RequestRecorder()
+        var openedURLs: [URL] = []
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { req in
+                recorder.append(req)
+                return AsyncThrowingStream { continuation in
+                    continuation.yield(
+                        .done(
+                            BridgeCognitiveDoneEvent(
+                                requestId: req.requestId ?? "req",
+                                provider: "custom",
+                                model: "qwen2.5",
+                                finishReason: "stop",
+                                emittedChunks: 1,
+                                usage: nil
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "req", status: "cancelled") },
+            webResearchEnabledProvider: { recorder.isWebEnabled() },
+            openURLHandler: { url in
+                openedURLs.append(url)
+                return true
+            }
+        )
+
+        vm.draftInput = "Search Wikipedia for Alan Turing"
+        await vm.submitMessage()?.value
+        let firstSnapshot = recorder.snapshot()
+        #expect(firstSnapshot.count == 1)
+        #expect(firstSnapshot[0].includeWebContext == false)
+        #expect(firstSnapshot[0].webResearchMode == "off")
+
+        recorder.setWebEnabled(true)
+        vm.draftInput = "Search Wikipedia for Alan Turing"
+        await vm.submitMessage()?.value
+        let secondSnapshot = recorder.snapshot()
+        #expect(secondSnapshot.count == 2)
+        #expect(secondSnapshot[1].includeWebContext == true)
+        #expect(secondSnapshot[1].webResearchMode == "auto")
+
+        let wikiCitation = BridgeRagCitation(
+            citationIndex: 1,
+            chunkId: 910_001,
+            sourceId: 910_001,
+            collection: "wikipedia",
+            sourcePath: "Alan Turing",
+            fileUri: "https://en.wikipedia.org/wiki/Alan_Turing",
+            chunkIndex: 0,
+            snippet: "English mathematician and computer scientist.",
+            rrfScore: 1.0,
+            lexicalScore: 1.0
+        )
+        #expect(vm.openCitation(wikiCitation) == true)
+        #expect(openedURLs.first?.absoluteString == "https://en.wikipedia.org/wiki/Alan_Turing")
+    }
 }

@@ -90,6 +90,7 @@ class SecurityPolicyConfig:
     allowed_roots: tuple[Path, ...] = ()
     allowed_domains: tuple[str, ...] = ()
     allow_localhost: bool = False
+    allow_public_web_read: bool = False
     path_argument_keys: frozenset[str] = _DEFAULT_PATH_KEYS
     url_argument_keys: frozenset[str] = _DEFAULT_URL_KEYS
 
@@ -124,9 +125,13 @@ class SecurityPolicyConfig:
                 "google.com",
                 "ollama.com",
                 "wikipedia.org",
+                "en.wikipedia.org",
+                "duckduckgo.com",
+                "pypi.org",
                 "stackoverflow.com",
             ),
             allow_localhost=False,
+            allow_public_web_read=True,
         )
 
     def normalized_domains(self) -> tuple[str, ...]:
@@ -264,6 +269,18 @@ class SecurityGate:
             f"Host '{hostname}' is not on ECHO's allowlisted domains."
         )
 
+    def validate_public_url(self, raw_url: str) -> str:
+        """Validate a public HTTP/HTTPS web-read URL via SSRF protection rules."""
+        from echo_core.tools.web_research import WebResearchError, validate_public_web_url
+
+        try:
+            return validate_public_web_url(
+                raw_url,
+                allow_localhost=self.policy.allow_localhost,
+            )
+        except WebResearchError as exc:
+            raise DomainNotAllowedError(exc.message, code=exc.code) from exc
+
     def inspect_and_check_containment(
         self,
         validated_call: ValidatedToolCall,
@@ -274,10 +291,18 @@ class SecurityGate:
     ) -> SecurityPreflightResult:
         args_dict = validated_call.validated_input.model_dump()
         paths, urls = self._extract_targets(args_dict)
+        is_public_web_read = (
+            self.policy.allow_public_web_read
+            and validated_call.spec.risk_tier is RiskTier.READ_ONLY
+            and validated_call.spec.name.startswith("web.")
+        )
 
         try:
             checked_paths = tuple(self.validate_path(p) for p in paths)
-            checked_urls = tuple(self.validate_url(u) for u in urls)
+            checked_urls = tuple(
+                self.validate_public_url(u) if is_public_web_read else self.validate_url(u)
+                for u in urls
+            )
         except SecurityGateError as exc:
             if record_blocked_audit:
                 self._audit_blocked(

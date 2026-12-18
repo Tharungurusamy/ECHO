@@ -58,7 +58,7 @@ def test_builtin_tier0_tools_sandboxing_redaction_and_rag_integration(tmp_path: 
     )
 
     with TestClient(app) as client:
-        # 1. All 6 default tools are registered automatically on app startup
+        # 1. All 9 default tools (core desktop + V2.2B web research) register cleanly at startup
         tools_res = client.get("/v1/tools")
         assert tools_res.status_code == 200
         tool_names = {t["name"] for t in tools_res.json()["tools"]}
@@ -66,6 +66,9 @@ def test_builtin_tier0_tools_sandboxing_redaction_and_rag_integration(tmp_path: 
             "fs.search",
             "fs.read_excerpt",
             "rag.query",
+            "web.wikipedia",
+            "web.search",
+            "web.fetch_page",
             "fs.organize",
             "app.open",
             "browser.open_url",

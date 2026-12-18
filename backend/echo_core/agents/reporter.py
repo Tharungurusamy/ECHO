@@ -55,6 +55,31 @@ class Reporter:
                 elif step.tool_name == "rag.query":
                     hits = out.get("hits") or []
                     highlights.append(f"Found {len(hits)} indexed knowledge hit(s)")
+                elif step.tool_name == "web.wikipedia":
+                    hits = out.get("hits") or []
+                    if hits:
+                        top = hits[0]
+                        extract = str(top.get("extract") or top.get("snippet") or "")[:360]
+                        title = top.get("title", "Result")
+                        url = top.get("url", "")
+                        highlights.append(f"Wikipedia — {title}: {extract}\n{url}")
+                    else:
+                        highlights.append("No Wikipedia articles matched that query.")
+                elif step.tool_name == "web.search":
+                    hits = out.get("hits") or []
+                    if hits:
+                        top_lines = [
+                            f"• {h.get('title', 'Result')}: "
+                            f"{str(h.get('snippet') or '')[:140]} ({h.get('url', '')})"
+                            for h in hits[:3]
+                        ]
+                        highlights.append("\n".join(top_lines))
+                    else:
+                        highlights.append("No web results found.")
+                elif step.tool_name == "web.fetch_page":
+                    title = out.get("title") or out.get("final_url") or "Page"
+                    excerpt = str(out.get("excerpt") or "")[:380]
+                    highlights.append(f"{title}:\n{excerpt}\n{out.get('final_url', '')}")
             summary = base if not highlights else f"{base}\n" + "\n".join(highlights)
         elif task.status is TaskStatus.CANCELLED:
             reason = redact_secrets(task.error_message) if task.error_message else "Cancelled."

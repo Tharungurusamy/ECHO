@@ -110,6 +110,7 @@ public final class ChatPopoverViewModel {
     private let intentClassifier: IntentClassifierHandler?
     private let onPhaseChanged: PhaseChangeHandler
     private let systemPromptProvider: @MainActor () -> String?
+    private let webResearchEnabledProvider: @MainActor () -> Bool
     private let onTurnsChanged: @MainActor ([ChatConversationTurn]) -> Void
     private let openURLHandler: @MainActor (URL) -> Bool
     private let onVoiceToggleHandler: VoiceToggleHandler?
@@ -129,6 +130,7 @@ public final class ChatPopoverViewModel {
         intentClassifier: IntentClassifierHandler? = nil,
         onPhaseChanged: @escaping PhaseChangeHandler = { _, _ in },
         systemPromptProvider: @escaping @MainActor () -> String? = { nil },
+        webResearchEnabledProvider: @escaping @MainActor () -> Bool = { true },
         onTurnsChanged: @escaping @MainActor ([ChatConversationTurn]) -> Void = { _ in },
         openURLHandler: @escaping @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) },
         onVoiceToggleHandler: VoiceToggleHandler? = nil,
@@ -145,6 +147,7 @@ public final class ChatPopoverViewModel {
         self.intentClassifier = intentClassifier
         self.onPhaseChanged = onPhaseChanged
         self.systemPromptProvider = systemPromptProvider
+        self.webResearchEnabledProvider = webResearchEnabledProvider
         self.onTurnsChanged = onTurnsChanged
         self.openURLHandler = openURLHandler
         self.onVoiceToggleHandler = onVoiceToggleHandler
@@ -454,11 +457,14 @@ public final class ChatPopoverViewModel {
         var outboundMessages = historyMessages
         outboundMessages.append(BridgeCognitiveChatMessage(role: .user, content: trimmed))
 
+        let webEnabled = webResearchEnabledProvider()
         let request = BridgeCognitiveChatRequest(
             messages: outboundMessages,
             requestId: requestId,
             sessionId: sessionId,
             includeMemoryContext: true,
+            includeWebContext: webEnabled,
+            webResearchMode: webEnabled ? "auto" : "off",
             systemPrompt: systemPromptProvider()
         )
 

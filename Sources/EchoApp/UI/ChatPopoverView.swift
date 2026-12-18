@@ -9,7 +9,7 @@ public struct ChatPopoverView: View {
 
     private static let starterPrompts: [(icon: String, label: String, prompt: String)] = [
         ("message.fill", "Open WhatsApp", "open WhatsApp"),
-        ("plus.slash.minus", "Open Calculator", "open Calculator"),
+        ("book.pages.fill", "Search Wikipedia", "Search Wikipedia for Quantum Computing"),
         ("folder.fill", "Desktop Files", "find files on Desktop"),
         ("arrow.down.circle.fill", "Downloads", "list files in Downloads"),
     ]
@@ -181,7 +181,7 @@ public struct ChatPopoverView: View {
                 Text("Hey, what can I help with?")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(.primary)
-                Text("Ask me anything, or trigger safe Mac actions below.")
+                Text("Ask me anything, research Wikipedia & the web, or run safe Mac actions.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -322,15 +322,24 @@ public struct ChatPopoverView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(citations, id: \.chunkId) { citation in
-                    let filename = URL(fileURLWithPath: citation.sourcePath).lastPathComponent
-                    let pageSuffix = citation.pageNumber.map { " p.\($0)" } ?? ""
+                    let isWebCitation = citation.fileUri.lowercased().hasPrefix("http://")
+                        || citation.fileUri.lowercased().hasPrefix("https://")
+                    let displayLabel: String = {
+                        if isWebCitation {
+                            let hostOrTitle = citation.sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
+                            return hostOrTitle.isEmpty ? (URL(string: citation.fileUri)?.host ?? "Web Source") : hostOrTitle
+                        }
+                        let filename = URL(fileURLWithPath: citation.sourcePath).lastPathComponent
+                        let pageSuffix = citation.pageNumber.map { " p.\($0)" } ?? ""
+                        return "\(filename)\(pageSuffix)"
+                    }()
                     Button {
                         viewModel.openCitation(citation)
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "doc.text")
+                            Image(systemName: isWebCitation ? "globe" : "doc.text")
                                 .font(.caption2)
-                            Text("[\(citation.citationIndex)] \(filename)\(pageSuffix)")
+                            Text("[\(citation.citationIndex)] \(displayLabel)")
                                 .font(.caption2.weight(.medium))
                                 .lineLimit(1)
                         }
@@ -340,7 +349,7 @@ public struct ChatPopoverView: View {
                     }
                     .buttonStyle(.plain)
                     .help(citationHelpText(for: citation))
-                    .accessibilityLabel("Open citation \(citation.citationIndex): \(filename)")
+                    .accessibilityLabel("Open citation \(citation.citationIndex): \(displayLabel)")
                 }
             }
         }
