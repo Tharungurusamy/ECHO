@@ -653,4 +653,45 @@ struct EchoAppLaptopActionTests {
         #expect(vm.isWorkspaceExpanded == false)
         #expect(controller.panel?.frame.size == ChatPopoverController.defaultPopoverSize)
     }
+
+    @Test("V2.3 configures Launch at Login cleanly and preserves character glow rig invariants")
+    @MainActor
+    func launchAtLoginAndCharacterPolish() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-v23-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let settingsStore = SettingsStore(
+            userDefaults: UserDefaults(suiteName: "echo.v23.\(UUID().uuidString)")!
+        )
+        let memCoord = try MemoryCoordinator(storageURL: dir.appendingPathComponent("mem.sqlite3"))
+        let loginMgr = InMemoryLaunchAtLoginManager(isEnabled: false)
+        let vm = SettingsViewModel(
+            settingsStore: settingsStore,
+            memoryCoordinator: memCoord,
+            keychainStore: InMemoryKeychainStore(),
+            launchAtLoginManager: loginMgr,
+            onRepositionDefaultAction: {},
+            onClearSavedOriginAction: {},
+            onRunMaintenanceAction: { MemoryMaintenanceReport() },
+            onReviewStateMutated: {}
+        )
+
+        #expect(vm.isLaunchAtLoginEnabled == false)
+        vm.setLaunchAtLogin(true)
+        #expect(vm.isLaunchAtLoginEnabled == true)
+        #expect(vm.launchAtLoginError == nil)
+
+        let unbundled = SMAppServiceLaunchAtLoginManager(isBundledAppProvider: { false })
+        #expect(unbundled.isEnabled == false)
+        #expect(throws: LaunchAtLoginError.requiresAppBundle) {
+            try unbundled.setEnabled(true)
+        }
+
+        let head = CharacterHeadNode(configuration: CharacterAppearanceConfiguration())
+        #expect(head.visor.glowWidth > 0.5)
+        #expect(head.face.leftEye.glowWidth > 0.5)
+        #expect(head.perceptionBadge.isHidden == true)
+    }
 }

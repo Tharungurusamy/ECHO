@@ -35,6 +35,7 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("Speech"),
+                .linkedFramework("ServiceManagement"),
             ]
         ),
         .target(

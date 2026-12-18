@@ -350,11 +350,20 @@ public struct ChatPopoverView: View {
             .padding(.vertical, 9)
             .background(
                 turn.role == .user
-                    ? AnyShapeStyle(Color.accentColor)
+                    ? AnyShapeStyle(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.18, green: 0.51, blue: 0.97),
+                                Color(red: 0.12, green: 0.40, blue: 0.88),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
                     : AnyShapeStyle(
                         turn.isActionTurn
-                            ? Color.accentColor.opacity(0.08)
-                            : Color.primary.opacity(0.07)
+                            ? Color.accentColor.opacity(0.09)
+                            : Color.primary.opacity(0.075)
                     ),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
@@ -362,8 +371,8 @@ public struct ChatPopoverView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
                         turn.role == .user
-                            ? Color.clear
-                            : (turn.isActionTurn ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.08)),
+                            ? Color.white.opacity(0.14)
+                            : (turn.isActionTurn ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.10)),
                         lineWidth: 0.75
                     )
             )

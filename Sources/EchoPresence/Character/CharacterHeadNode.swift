@@ -45,6 +45,7 @@ public final class CharacterFaceNode: SKNode {
         leftEye.name = "echo.face.left_eye"
         leftEye.fillColor = configuration.accentColor
         leftEye.strokeColor = .clear
+        leftEye.glowWidth = 1.3
         leftEye.position = CGPoint(x: -eyeOffsetX, y: configuration.eyeVerticalOffset)
         leftEye.zPosition = 1
         addChild(leftEye)
@@ -52,15 +53,17 @@ public final class CharacterFaceNode: SKNode {
         rightEye.name = "echo.face.right_eye"
         rightEye.fillColor = configuration.accentColor
         rightEye.strokeColor = .clear
+        rightEye.glowWidth = 1.3
         rightEye.position = CGPoint(x: eyeOffsetX, y: configuration.eyeVerticalOffset)
         rightEye.zPosition = 1
         addChild(rightEye)
 
         mouth.name = "echo.face.mouth"
-        mouth.strokeColor = configuration.accentColor.withAlphaComponent(0.92)
+        mouth.strokeColor = configuration.accentColor.withAlphaComponent(0.95)
         mouth.fillColor = .clear
         mouth.lineWidth = 2.2
         mouth.lineCap = .round
+        mouth.glowWidth = 0.7
         mouth.position = CGPoint(x: 0, y: configuration.mouthVerticalOffset)
         mouth.zPosition = 1
         addChild(mouth)
@@ -107,8 +110,9 @@ public final class CharacterHeadNode: SKNode {
 
         visor.name = "echo.head.visor"
         visor.fillColor = configuration.visorColor
-        visor.strokeColor = configuration.accentColor.withAlphaComponent(0.32)
-        visor.lineWidth = 1.2
+        visor.strokeColor = configuration.accentColor.withAlphaComponent(0.46)
+        visor.lineWidth = 1.35
+        visor.glowWidth = 1.5
         visor.position = CGPoint(x: 0, y: -1.5)
         visor.zPosition = 2
         addChild(visor)

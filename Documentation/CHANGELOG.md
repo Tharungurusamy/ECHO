@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.3 — Visual Polish, Launch at Login & Standalone `.dmg` (`2026-12-18`)
+- **Added:** `Sources/EchoPlatform/System/LaunchAtLoginManager.swift` (`SMAppServiceLaunchAtLoginManager`, `InMemoryLaunchAtLoginManager`) and `scripts/package-dmg.sh` (`dist/ECHO-macOS.dmg`).
+- **Modified:** Linked `ServiceManagement` on `EchoPlatform` (`Package.swift`); wired **"Launch ECHO at Login"** (`SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`); added visor/eye glow (`CharacterHeadNode.swift`) + chat bubble gradient polish (`ChatPopoverView.swift`); added Swift tests (`EchoAppLaptopActionTests.swift`) (`ADR-088`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `253/253` Swift tests in `59` suites `30.579s`, `0` Swift warnings, Ruff clean, `137/137` `pytest` `60.11s`, `CODESIGN_STRICT_OK`); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`4.7M`); live `dist/Echo.app` (`PID 16571`) healthy (`0600` `echo.sock`, `tools=11`).
+
 ## Post-v1.0 V2.2D — Interactive VS-Code-Style Expandable Workspace Panel (`2026-12-18`)
 - **Added:** `Sources/EchoApp/UI/ChatWorkspaceSupport.swift` (`ChatMessageSegment`, `WorkspaceFileEntry`, `ChatWorkspaceParser` streaming Markdown/code parser & Explorer scanner).
 - **Modified:** Added `expandedWorkspaceSize` (`780x580`) + screen-clamped resizing (`ChatPopoverController.swift`), Workspace Explorer toggle + Copy/Save/VS Code actions + preview (`ChatPopoverViewModel.swift`), `235pt` collapsible Explorer sidebar + Markdown rendering + dark Code Cards (`ChatPopoverView.swift`), ApprovalSheet-gated `saveSnippetHandler` & `openInVSCodeHandler` (`AppDelegate.swift`), and unit/UI tests (`EchoAppLaptopActionTests.swift`) (`ADR-087`).

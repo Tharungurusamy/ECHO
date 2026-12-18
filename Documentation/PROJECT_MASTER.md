@@ -2,7 +2,7 @@
 
 > **Operating Policy:** Single-Agent Operating Policy (`ECHO Principal Agent` / `echo_principal_engineer`; zero second agent, zero parallel/background coding agents, zero Swarm).  
 > **Source of Truth Priority:** `(1) Actual repository state -> (2) Verified tests & build results -> (3) Approved architecture decisions -> (4) Verified milestone reports -> (5) Session records & discussion summaries`.  
-> **Last Verified Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A`–`V2.2D` (`ADR-073`–`ADR-087`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`), Approval-gated Project & Game Builder (`fs.write_file`, `project.create`, `tools=11`) with auto-launch, Interactive VS-Code-style Expandable Workspace (`780x580` Explorer + Markdown/Code Cards), `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, **`252/252` Swift tests (`59` suites in `26.710s` sequential `--no-parallel`, `0` warnings)** · **`137/137` `pytest` (`60.17s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
+> **Last Verified Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.3` Release (`ADR-073`–`ADR-088`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`), Approval-gated Project & Game Builder (`fs.write_file`, `project.create`, `tools=11`) with auto-launch, Interactive VS-Code-style Expandable Workspace (`780x580` Explorer + Markdown/Code Cards), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`4.7M`), **`253/253` Swift tests (`59` suites in `30.579s` sequential `--no-parallel`, `0` warnings)** · **`137/137` `pytest` (`60.11s`)** · Ruff **`All checks passed!`** · **`CODESIGN_STRICT_OK`** · **`BOUNDARY_CLEAN`**.
 
 ---
 
@@ -13,7 +13,7 @@
 | [`PROJECT_MASTER.md`](PROJECT_MASTER.md) | Authoritative overview, baseline metrics, target architecture index, and governance rules. |
 | [`ROADMAP.md`](ROADMAP.md) | 16-phase / 64-milestone dependency roadmap (`PHASE-A`–`PHASE-P`) and completion statuses. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Dual-runtime (`Echo.app` Swift 6 + `echo_core` Python 3.12) modules, IPC, and storage boundaries. |
-| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-087`). |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | Chronological architectural and engineering decision registry (`ADR-001`–`ADR-088`). |
 | [`CHANGELOG.md`](CHANGELOG.md) | Verified milestone changelog recording only tested and inspected implementations. |
 | [`BUG_TRACKER.md`](BUG_TRACKER.md) | Observed defects, root causes, regressions, and verified resolutions. |
 | [`TEST_HISTORY.md`](TEST_HISTORY.md) | Chronological build, Swift Testing, Ruff, pytest, codesign, and live smoke verification history. |
@@ -48,4 +48,4 @@
 
 ## 3. Next Sequential Task Awaiting Approval
 
-- **Stage `V2.2D` (Interactive VS-Code-Style Expandable Workspace Panel & Code Cards) COMPLETED & VERIFIED.** Awaiting explicit user approval to begin **Stage `V2.3` (Visual Character/Bubble Polish, Launch at Login Toggle & Standalone `.dmg`)**.
+- **All Planned `V2.1`–`V2.3` Stages (`ADR-083`–`ADR-088`) COMPLETED & VERIFIED (`dist/ECHO-macOS.dmg` ready).** Any further enhancements require a new explicit user request.

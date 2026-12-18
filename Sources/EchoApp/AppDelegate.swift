@@ -69,6 +69,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let isVoiceOutputEnabled: Bool
     private let ttsConfiguration: TTSConfiguration
     private let frontmostAppProvider: any FrontmostAppProviding
+    private let launchAtLoginManager: any LaunchAtLoginManaging
 
     private var maintenanceTimer: Timer?
     private var renderDemotionTask: Task<Void, Never>?
@@ -127,7 +128,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         localTextRecognizer: (any LocalTextRecognizing)? = nil,
         screenCaptureConfiguration: ScreenCaptureConfiguration = ScreenCaptureConfiguration(),
         perceptionAuditStorageURL: URL? = nil,
-        approvalSubmitHandler: ApprovalSheetViewModel.SubmitApprovalHandler? = nil
+        approvalSubmitHandler: ApprovalSheetViewModel.SubmitApprovalHandler? = nil,
+        launchAtLoginManager: (any LaunchAtLoginManaging)? = nil
     ) {
         self.configuration = configuration
         self.lifecycleTracker = lifecycleTracker
@@ -261,6 +263,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.chatCancelHandler = chatCancelHandler
         self.chatAgentTaskHandler = chatAgentTaskHandler
         self.approvalSubmitHandler = approvalSubmitHandler
+        self.launchAtLoginManager = launchAtLoginManager
+            ?? (configuration.activationPolicy == .prohibited ? InMemoryLaunchAtLoginManager() : SMAppServiceLaunchAtLoginManager())
         self.opensChatPopoverOnTap = opensChatPopoverOnTap
         self.installPopoverEventMonitors = installPopoverEventMonitors
         self.activationPolicyApplier = activationPolicyApplier
@@ -1804,6 +1808,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     settingsStore: self.settingsStore,
                     memoryCoordinator: self.memoryCoordinator,
                     keychainStore: self.keychainStore,
+                    launchAtLoginManager: self.launchAtLoginManager,
                     onRepositionDefaultAction: { [weak self] in self?.repositionToDefault() },
                     onClearSavedOriginAction: { [weak self] in self?.clearSavedWindowOrigin() },
                     onRunMaintenanceAction: { [weak self] in

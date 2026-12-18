@@ -108,10 +108,14 @@ public final class SettingsViewModel {
     private static nonisolated(unsafe) var cachedSystemVoices: [VoiceSelectionOption]?
     public var operationBanner: MemoryOperationBanner?
     public var cognitiveStatusBanner: MemoryOperationBanner?
+    public private(set) var isLaunchAtLoginEnabled: Bool = false
+    public private(set) var launchAtLoginStatus: String = "Off"
+    public var launchAtLoginError: String?
 
     private let settingsStore: SettingsStore
     private let memoryCoordinator: MemoryCoordinator
     private let keychainStore: any KeychainStoring
+    private let launchAtLoginManager: any LaunchAtLoginManaging
     private let onRepositionDefaultAction: () -> Void
     private let onClearSavedOriginAction: () -> Void
     private let onRunMaintenanceAction: () throws -> MemoryMaintenanceReport
@@ -129,6 +133,7 @@ public final class SettingsViewModel {
         settingsStore: SettingsStore,
         memoryCoordinator: MemoryCoordinator,
         keychainStore: any KeychainStoring = InMemoryKeychainStore(),
+        launchAtLoginManager: any LaunchAtLoginManaging = InMemoryLaunchAtLoginManager(),
         onRepositionDefaultAction: @escaping () -> Void,
         onClearSavedOriginAction: @escaping () -> Void,
         onRunMaintenanceAction: @escaping () throws -> MemoryMaintenanceReport,
@@ -146,6 +151,7 @@ public final class SettingsViewModel {
         self.settings = settingsStore.settings
         self.memoryCoordinator = memoryCoordinator
         self.keychainStore = keychainStore
+        self.launchAtLoginManager = launchAtLoginManager
         self.storeStatus = memoryCoordinator.storeStatus
         self.reviewDiagnostics = MemoryReviewDiagnostics(
             pendingCount: 0,
@@ -179,6 +185,22 @@ public final class SettingsViewModel {
         refreshMemoryState()
         refreshExpressionPreviewState()
         refreshCognitiveKeychainState()
+        refreshLaunchAtLoginState()
+    }
+
+    public func refreshLaunchAtLoginState() {
+        isLaunchAtLoginEnabled = launchAtLoginManager.isEnabled
+        launchAtLoginStatus = launchAtLoginManager.statusDescription
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
+        do {
+            try launchAtLoginManager.setEnabled(enabled)
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
+        refreshLaunchAtLoginState()
     }
 
     public func refreshCognitiveKeychainState() {

@@ -125,6 +125,28 @@ public struct SettingsView: View {
                     set: { $0.menuBarOnlyMode = $1 }
                 ))
 
+                Toggle(
+                    "Launch ECHO at Login",
+                    isOn: Binding(
+                        get: { viewModel.isLaunchAtLoginEnabled },
+                        set: { value in viewModel.setLaunchAtLogin(value) }
+                    )
+                )
+                HStack {
+                    Text("Login Item Status")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(viewModel.launchAtLoginStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let loginErr = viewModel.launchAtLoginError {
+                    Text(loginErr)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
                 HStack {
                     Spacer()
                     Button("Reset All Settings to Defaults") {

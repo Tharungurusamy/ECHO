@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Post-v1.0 V2.2D` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-087`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1` + `V2.2A`–`V2.2D`**  
+> **Updated:** `Post-v1.0 V2.3` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-088`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.3` Release**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **Post-v1.0 Expansion (`V2.1` + `V2.2A`–`V2.2D` Verified)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace (`ADR-073`–`ADR-087`) |
-| **Last Completed Milestone** | `V2.2D` — Interactive VS-Code-Style Expandable Workspace Panel & Code Cards (`COMPLETED`, `ADR-087`) |
-| **Next Milestone** | **`V2.3` — Visual Character/Bubble Polish, Launch at Login & Standalone `.dmg`** *(Awaiting User Approval)* |
+| **Macro Phase** | **Post-v1.0 `V2.3` Release Verified (`ADR-073`–`ADR-088`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace, Launch at Login & `.dmg` |
+| **Last Completed Milestone** | `V2.3` — Visual Polish, Launch at Login & Standalone `.dmg` Packaging (`COMPLETED`, `ADR-088`) |
+| **Next Milestone** | **All `V2.1`–`V2.3` Roadmap Stages Complete** *(Ready for user release or new feature requests)* |
 
 ---
 
@@ -74,10 +74,10 @@
 
 ## Blockers
 
-- None technical. Waiting for **User Approval Gate** before starting **Stage `V2.3`**.
+- None. All `V2.1`–`V2.3` roadmap stages are complete and verified.
 
 ---
 
 ## Next Step
 
-Await explicit user approval before starting **Stage `V2.3` (Visual Character/Bubble Polish, Launch at Login Toggle & Standalone `.dmg`)** (documented in [`docs/README.md`](README.md) & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md)).
+All planned **`V2.1`–`V2.3`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests from the user.
