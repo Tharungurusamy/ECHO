@@ -1930,6 +1930,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         self?.settingsStore.settings.isWebResearchEnabled ?? true
                     },
                     onTurnsChanged: onTurnsChanged,
+                    openURLHandler: { NSWorkspace.shared.open($0) },
                     onVoiceToggleHandler: { [weak self] in
                         await self?.toggleVoiceCapture()
                     },
@@ -1945,6 +1946,66 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     onInterruptSpeech: { [weak self] in
                         self?.speechPlaybackCoordinator.interruptImmediately()
+                    },
+                    saveSnippetHandler: { filename, content in
+                        let desktopSnippets = FileManager.default.homeDirectoryForCurrentUser
+                            .appendingPathComponent("Desktop/EchoSnippets", isDirectory: true)
+                            .appendingPathComponent(filename)
+                            .path
+                        let task = try await client.runAgentTask(
+                            BridgeAgentRunRequest(
+                                goal: "Save snippet \(filename)",
+                                steps: [
+                                    BridgeAgentPlannedStepInput(
+                                        title: "Save snippet \(filename)",
+                                        toolName: "fs.write_file",
+                                        toolArgs: [
+                                            "path": .string(desktopSnippets),
+                                            "content": .string(content),
+                                            "create_parents": .bool(true),
+                                            "overwrite": .bool(true),
+                                            "open_after_write": .bool(false),
+                                        ]
+                                    )
+                                ],
+                                waitForCompletion: true
+                            ),
+                            timeout: 135.0
+                        )
+                        if task.status.lowercased() != "completed" {
+                            throw NSError(
+                                domain: "EchoWorkspace",
+                                code: 1,
+                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Snippet save was denied or failed."]
+                            )
+                        }
+                        return desktopSnippets
+                    },
+                    openInVSCodeHandler: { targetPath in
+                        let task = try await client.runAgentTask(
+                            BridgeAgentRunRequest(
+                                goal: "Open \(targetPath) in Visual Studio Code",
+                                steps: [
+                                    BridgeAgentPlannedStepInput(
+                                        title: "Open in Visual Studio Code",
+                                        toolName: "app.open",
+                                        toolArgs: [
+                                            "app_name": .string("Visual Studio Code"),
+                                            "target_path": .string(targetPath),
+                                        ]
+                                    )
+                                ],
+                                waitForCompletion: true
+                            ),
+                            timeout: 135.0
+                        )
+                        if task.status.lowercased() != "completed" {
+                            throw NSError(
+                                domain: "EchoWorkspace",
+                                code: 2,
+                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Could not open Visual Studio Code."]
+                            )
+                        }
                     }
                 )
             },

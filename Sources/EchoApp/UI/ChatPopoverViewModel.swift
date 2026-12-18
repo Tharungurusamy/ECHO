@@ -65,11 +65,20 @@ public final class ChatPopoverViewModel {
     public typealias VoiceToggleHandler = @MainActor () async -> Void
     public typealias SpeakSentenceHandler = @MainActor (String) -> Void
     public typealias InterruptSpeechHandler = @MainActor () -> Void
+    public typealias CopyTextHandler = @MainActor (String) -> Void
+    public typealias SaveSnippetHandler = @Sendable (_ filename: String, _ content: String) async throws -> String
+    public typealias OpenInVSCodeHandler = @Sendable (_ targetPath: String) async throws -> Void
+    public typealias WorkspaceScanner = @Sendable () -> [WorkspaceFileEntry]
 
     public private(set) var phase: ChatConversationPhase = .idle
     public private(set) var turns: [ChatConversationTurn] = []
     public var draftInput: String = ""
     public var isActionModeEnabled: Bool = false
+    public private(set) var isWorkspaceExpanded: Bool = false
+    public private(set) var workspaceFiles: [WorkspaceFileEntry] = []
+    public private(set) var selectedWorkspaceFileId: String?
+    public private(set) var selectedWorkspacePreview: String?
+    public private(set) var workspaceToast: String?
     public private(set) var errorBanner: String?
     public private(set) var permissionRecoveryURL: URL?
     public private(set) var isVoiceCapturing: Bool = false
@@ -116,10 +125,16 @@ public final class ChatPopoverViewModel {
     private let onVoiceToggleHandler: VoiceToggleHandler?
     private let onSpeakSentence: SpeakSentenceHandler?
     private let onInterruptSpeech: InterruptSpeechHandler?
+    private let copyTextHandler: CopyTextHandler
+    private let saveSnippetHandler: SaveSnippetHandler?
+    private let openInVSCodeHandler: OpenInVSCodeHandler?
+    private let workspaceScanner: WorkspaceScanner
+    public var onWorkspaceExpansionChanged: (@MainActor (Bool) -> Void)?
     private let maxHistoryTurns: Int
     private let sessionId: String
     private var activeStreamTask: Task<Void, Never>?
     private var sentenceChunker = SentenceChunkBuffer()
+    private var snippetSaveCounter: Int = 1
 
     public init(
         initialTurns: [ChatConversationTurn] = [],
@@ -136,6 +151,15 @@ public final class ChatPopoverViewModel {
         onVoiceToggleHandler: VoiceToggleHandler? = nil,
         onSpeakSentence: SpeakSentenceHandler? = nil,
         onInterruptSpeech: InterruptSpeechHandler? = nil,
+        copyTextHandler: @escaping CopyTextHandler = { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        },
+        saveSnippetHandler: SaveSnippetHandler? = nil,
+        openInVSCodeHandler: OpenInVSCodeHandler? = nil,
+        workspaceScanner: @escaping WorkspaceScanner = {
+            ChatWorkspaceParser.scanDefaultWorkspaceEntries()
+        },
         maxHistoryTurns: Int = 24
     ) {
         let clampedLimit = max(4, maxHistoryTurns)
@@ -153,7 +177,114 @@ public final class ChatPopoverViewModel {
         self.onVoiceToggleHandler = onVoiceToggleHandler
         self.onSpeakSentence = onSpeakSentence
         self.onInterruptSpeech = onInterruptSpeech
+        self.copyTextHandler = copyTextHandler
+        self.saveSnippetHandler = saveSnippetHandler
+        self.openInVSCodeHandler = openInVSCodeHandler
+        self.workspaceScanner = workspaceScanner
         self.maxHistoryTurns = clampedLimit
+    }
+
+    /// Toggles ECHO's VS-Code-style expandable Workspace drawer and resizes the popover panel cleanly.
+    public func toggleWorkspaceExpansion() {
+        isWorkspaceExpanded.toggle()
+        if isWorkspaceExpanded {
+            refreshWorkspaceFiles()
+        }
+        onWorkspaceExpansionChanged?(isWorkspaceExpanded)
+    }
+
+    /// Refreshes tracked projects and files from Desktop/Documents Echo folders cleanly.
+    public func refreshWorkspaceFiles() {
+        let scanned = workspaceScanner()
+        var merged = workspaceFiles
+        for item in scanned where !merged.contains(where: { $0.path == item.path }) {
+            merged.append(item)
+        }
+        workspaceFiles = Array(merged.prefix(32))
+    }
+
+    /// Selects a tracked Workspace file and loads a safe bounded text preview when readable.
+    public func selectWorkspaceFile(_ entry: WorkspaceFileEntry) {
+        selectedWorkspaceFileId = entry.id
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDir), !isDir.boolValue else {
+            selectedWorkspacePreview = "Project folder: \(entry.path)"
+            return
+        }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: entry.path)),
+              let raw = String(data: data.prefix(32 * 1024), encoding: .utf8) else {
+            selectedWorkspacePreview = "Preview unavailable for \(entry.title)."
+            return
+        }
+        selectedWorkspacePreview = raw
+    }
+
+    /// Opens a Workspace project or file externally via `NSWorkspace`.
+    @discardableResult
+    public func openWorkspaceFileExternally(_ entry: WorkspaceFileEntry) -> Bool {
+        openURLHandler(URL(fileURLWithPath: entry.path))
+    }
+
+    /// Copies a code snippet or response cleanly on explicit user button click.
+    public func copyCodeSnippet(_ code: String) {
+        guard !code.isEmpty else { return }
+        copyTextHandler(code)
+        workspaceToast = "Copied snippet to clipboard."
+    }
+
+    /// Dismisses the transient workspace confirmation banner.
+    public func dismissWorkspaceToast() {
+        workspaceToast = nil
+    }
+
+    /// Saves a code snippet via `saveSnippetHandler` (gated by SecurityGate & ApprovalSheet) and indexes it.
+    @discardableResult
+    public func saveCodeSnippet(_ code: String, language: String) async -> String? {
+        let filename = ChatWorkspaceParser.suggestedFilename(forLanguage: language, index: snippetSaveCounter)
+        snippetSaveCounter += 1
+        guard let handler = saveSnippetHandler else {
+            errorBanner = "Save handler is unavailable."
+            return nil
+        }
+        do {
+            let savedPath = try await handler(filename, code)
+            let entry = WorkspaceFileEntry(
+                title: URL(fileURLWithPath: savedPath).lastPathComponent,
+                path: savedPath,
+                language: language,
+                sourceKind: .snippet
+            )
+            workspaceFiles.removeAll { $0.path == entry.path }
+            workspaceFiles.insert(entry, at: 0)
+            selectedWorkspaceFileId = entry.id
+            selectedWorkspacePreview = String(code.prefix(32 * 1024))
+            workspaceToast = "Saved \(entry.title)."
+            return savedPath
+        } catch {
+            errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Opens a workspace file or folder cleanly in Visual Studio Code.
+    public func openPathInVSCode(_ targetPath: String) async {
+        if let handler = openInVSCodeHandler {
+            do {
+                try await handler(targetPath)
+                workspaceToast = "Opened in Visual Studio Code."
+            } catch {
+                errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            }
+            return
+        }
+        workspaceToast = "Requested Visual Studio Code launch for \(URL(fileURLWithPath: targetPath).lastPathComponent)."
+    }
+
+    /// Saves an unsaved code card snippet and opens it cleanly inside Visual Studio Code.
+    public func saveAndOpenSnippetInVSCode(_ code: String, language: String) async {
+        if let savedPath = await saveCodeSnippet(code, language: language) {
+            await openPathInVSCode(savedPath)
+        }
     }
 
     /// Opens a cited local source file (`file://` URI or local path) cleanly via `NSWorkspace`.
@@ -647,6 +778,16 @@ public final class ChatPopoverViewModel {
             }
             if let index = turns.firstIndex(where: { $0.id == assistantTurnId }) {
                 turns[index].content = outcome
+            }
+            let discovered = ChatWorkspaceParser.extractWorkspaceEntries(from: outcome)
+            if !discovered.isEmpty {
+                for entry in discovered.reversed() {
+                    workspaceFiles.removeAll { $0.path == entry.path }
+                    workspaceFiles.insert(entry, at: 0)
+                }
+                if selectedWorkspaceFileId == nil, let first = discovered.first {
+                    selectWorkspaceFile(first)
+                }
             }
             onSpeakSentence?(outcome)
         } catch is CancellationError {

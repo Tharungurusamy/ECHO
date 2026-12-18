@@ -11,6 +11,7 @@ private final class ChatFloatingPanel: NSPanel {
 @MainActor
 public final class ChatPopoverController: NSObject, NSWindowDelegate {
     public static let defaultPopoverSize = CGSize(width: 380, height: 460)
+    public static let expandedWorkspaceSize = CGSize(width: 780, height: 580)
 
     public private(set) var panel: NSPanel?
     public private(set) var activeViewModel: ChatPopoverViewModel?
@@ -78,7 +79,11 @@ public final class ChatPopoverController: NSObject, NSWindowDelegate {
         let viewModel = viewModelFactory(cachedTurns) { [weak self] updatedTurns in
             self?.cachedTurns = updatedTurns.filter { !$0.isStreaming }
         }
+        viewModel.onWorkspaceExpansionChanged = { [weak self] _ in
+            self?.repositionIfOpen(animateResize: true)
+        }
 
+        let initialSize = viewModel.isWorkspaceExpanded ? Self.expandedWorkspaceSize : Self.defaultPopoverSize
         let rootView = ChatPopoverView(
             viewModel: viewModel,
             onDismiss: { [weak self] in
@@ -87,7 +92,7 @@ public final class ChatPopoverController: NSObject, NSWindowDelegate {
         )
         let hostingController = NSHostingController(rootView: rootView)
         let createdPanel = ChatFloatingPanel(
-            contentRect: NSRect(origin: .zero, size: Self.defaultPopoverSize),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -102,7 +107,7 @@ public final class ChatPopoverController: NSObject, NSWindowDelegate {
         createdPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         createdPanel.isMovableByWindowBackground = true
         createdPanel.contentViewController = hostingController
-        createdPanel.setContentSize(Self.defaultPopoverSize)
+        createdPanel.setContentSize(initialSize)
         createdPanel.delegate = self
 
         self.activeViewModel = viewModel
@@ -115,34 +120,40 @@ public final class ChatPopoverController: NSObject, NSWindowDelegate {
         onVisibilityChanged(true)
     }
 
-    /// Repositions the popover near ECHO inside the enclosing screen's `visibleFrame`.
-    public func repositionIfOpen() {
+    /// Repositions (and resizes when expanded/collapsed) the popover near ECHO inside the screen's `visibleFrame`.
+    public func repositionIfOpen(animateResize: Bool = false) {
         guard let panel else { return }
+        let targetSize = (activeViewModel?.isWorkspaceExpanded == true)
+            ? Self.expandedWorkspaceSize
+            : Self.defaultPopoverSize
         let screens = screensProvider()
         guard let anchorFrame = anchorFrameProvider() else {
             if let fallbackScreen = ScreenGeometry.primaryScreen(from: screens) {
                 let centered = ScreenGeometry.initialOrigin(
-                    for: Self.defaultPopoverSize,
+                    for: targetSize,
                     in: fallbackScreen,
                     placement: .center
                 )
-                panel.setFrameOrigin(centered)
+                panel.setFrame(NSRect(origin: centered, size: targetSize), display: true, animate: animateResize)
+            } else {
+                panel.setContentSize(targetSize)
             }
             return
         }
 
         guard let targetScreen = ScreenGeometry.targetScreen(for: anchorFrame, from: screens)
             ?? ScreenGeometry.primaryScreen(from: screens) else {
+            panel.setContentSize(targetSize)
             return
         }
 
         let origin = ScreenGeometry.anchoredPopoverOrigin(
-            for: Self.defaultPopoverSize,
+            for: targetSize,
             anchorFrame: anchorFrame,
             within: targetScreen.visibleFrame,
             spacing: 12
         )
-        panel.setFrameOrigin(origin)
+        panel.setFrame(NSRect(origin: origin, size: targetSize), display: true, animate: animateResize)
     }
 
     /// Closes and releases the floating popover cleanly (`window = nil`, zero background monitors).

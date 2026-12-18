@@ -23,39 +23,54 @@ public struct ChatPopoverView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-
-            Divider()
-                .opacity(0.35)
-
-            transcriptArea
-
-            if let errorBanner = viewModel.errorBanner {
-                errorStrip(message: errorBanner)
+        HStack(spacing: 0) {
+            if viewModel.isWorkspaceExpanded {
+                workspaceSidebar
+                Divider()
+                    .opacity(0.45)
             }
 
-            if !viewModel.partialTranscript.isEmpty {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text(viewModel.partialTranscript)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
+            VStack(spacing: 0) {
+                headerBar
+
+                Divider()
+                    .opacity(0.35)
+
+                transcriptArea
+
+                if let toast = viewModel.workspaceToast {
+                    workspaceToastStrip(message: toast)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Color.blue.opacity(0.10))
+
+                if let errorBanner = viewModel.errorBanner {
+                    errorStrip(message: errorBanner)
+                }
+
+                if !viewModel.partialTranscript.isEmpty {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(viewModel.partialTranscript)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Color.blue.opacity(0.10))
+                }
+
+                Divider()
+                    .opacity(0.35)
+
+                composerBar
             }
-
-            Divider()
-                .opacity(0.35)
-
-            composerBar
         }
-        .frame(width: 380, height: 460)
+        .frame(
+            width: viewModel.isWorkspaceExpanded ? 780 : 380,
+            height: viewModel.isWorkspaceExpanded ? 580 : 460
+        )
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
@@ -91,6 +106,29 @@ public struct ChatPopoverView: View {
                 .background(phaseTintColor.opacity(0.14), in: Capsule())
 
             Spacer()
+
+            Button {
+                viewModel.toggleWorkspaceExpansion()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: viewModel.isWorkspaceExpanded ? "sidebar.squares.left" : "sidebar.left")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(viewModel.isWorkspaceExpanded ? "Compact" : "Workspace")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(viewModel.isWorkspaceExpanded ? Color.white : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    viewModel.isWorkspaceExpanded
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(Color.primary.opacity(0.07)),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Expand or collapse interactive VS-Code-style Workspace panel")
+            .accessibilityLabel(viewModel.isWorkspaceExpanded ? "Collapse Workspace" : "Expand Workspace")
 
             Button {
                 viewModel.toggleActionMode()
@@ -273,11 +311,29 @@ public struct ChatPopoverView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else if !turn.content.isEmpty {
-                    Text(turn.content)
-                        .font(.system(size: 13))
-                        .foregroundStyle(turn.role == .user ? Color.white : Color.primary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if turn.role == .assistant {
+                        let segments = ChatWorkspaceParser.parseSegments(turn.content)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(segments) { segment in
+                                switch segment {
+                                case .markdown(_, let prose):
+                                    Text(markdownAttributedText(prose))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Color.primary)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                case .codeBlock(_, let language, let code):
+                                    codeBlockCard(language: language, code: code)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(turn.content)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if turn.isCancelled {
@@ -316,6 +372,205 @@ public struct ChatPopoverView: View {
                 Spacer(minLength: 28)
             }
         }
+    }
+
+    private var workspaceSidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("EXPLORER", systemImage: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    viewModel.refreshWorkspaceFiles()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Refresh EchoProjects & EchoSnippets")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            Divider().opacity(0.35)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if viewModel.workspaceFiles.isEmpty {
+                        Text("Projects you build or code snippets you save appear here.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(10)
+                    } else {
+                        ForEach(viewModel.workspaceFiles) { entry in
+                            let isSelected = viewModel.selectedWorkspaceFileId == entry.id
+                            Button {
+                                viewModel.selectWorkspaceFile(entry)
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: entry.sourceKind == .project ? "folder.fill" : "doc.text.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(entry.sourceKind == .project ? Color.accentColor : Color.secondary)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(entry.title)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(entry.language.uppercased())
+                                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(
+                                    isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(8)
+            }
+            .frame(maxHeight: 230)
+
+            if let selectedId = viewModel.selectedWorkspaceFileId,
+               let selected = viewModel.workspaceFiles.first(where: { $0.id == selectedId }) {
+                Divider().opacity(0.35)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(selected.title)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Open") {
+                            _ = viewModel.openWorkspaceFileExternally(selected)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        Button("VS Code") {
+                            Task { await viewModel.openPathInVSCode(selected.path) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    if let preview = viewModel.selectedWorkspacePreview {
+                        ScrollView([.vertical, .horizontal]) {
+                            Text(preview)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(6)
+                        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .padding(10)
+            } else {
+                Spacer()
+            }
+
+            Divider().opacity(0.35)
+            HStack(spacing: 6) {
+                Circle().fill(.green).frame(width: 6, height: 6)
+                Text("11 Tools · Web · Local")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 235)
+        .background(Color.black.opacity(0.12))
+    }
+
+    private func codeBlockCard(language: String, code: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(language.uppercased())
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    viewModel.copyCodeSnippet(code)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                        .font(.caption2.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                Button {
+                    Task { _ = await viewModel.saveCodeSnippet(code, language: language) }
+                } label: {
+                    Label("Save", systemImage: "square.and.arrow.down")
+                        .font(.caption2.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                Button {
+                    Task { await viewModel.saveAndOpenSnippetInVSCode(code, language: language) }
+                } label: {
+                    Label("VS Code", systemImage: "chevron.left.forwardslash.chevron.right")
+                        .font(.caption2.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.08))
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(code)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color.primary)
+                    .textSelection(.enabled)
+                    .padding(9)
+            }
+        }
+        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+        )
+    }
+
+    private func workspaceToastStrip(message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+            Text(message)
+                .font(.caption)
+                .lineLimit(1)
+            Spacer()
+            Button {
+                viewModel.dismissWorkspaceToast()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.green.opacity(0.10))
+    }
+
+    private func markdownAttributedText(_ raw: String) -> AttributedString {
+        if let parsed = try? AttributedString(
+            markdown: raw,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            return parsed
+        }
+        return AttributedString(raw)
     }
 
     private func citationStrip(for citations: [BridgeRagCitation]) -> some View {

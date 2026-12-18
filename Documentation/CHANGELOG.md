@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.2D — Interactive VS-Code-Style Expandable Workspace Panel (`2026-12-18`)
+- **Added:** `Sources/EchoApp/UI/ChatWorkspaceSupport.swift` (`ChatMessageSegment`, `WorkspaceFileEntry`, `ChatWorkspaceParser` streaming Markdown/code parser & Explorer scanner).
+- **Modified:** Added `expandedWorkspaceSize` (`780x580`) + screen-clamped resizing (`ChatPopoverController.swift`), Workspace Explorer toggle + Copy/Save/VS Code actions + preview (`ChatPopoverViewModel.swift`), `235pt` collapsible Explorer sidebar + Markdown rendering + dark Code Cards (`ChatPopoverView.swift`), ApprovalSheet-gated `saveSnippetHandler` & `openInVSCodeHandler` (`AppDelegate.swift`), and unit/UI tests (`EchoAppLaptopActionTests.swift`) (`ADR-087`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `252/252` Swift tests in `59` suites `26.710s`, `0` Swift warnings, Ruff clean, `137/137` `pytest` `60.17s`, `CODESIGN_STRICT_OK`); live `dist/Echo.app` (`PID 15463`) verified `0600` `echo.sock` and `/v1/health` `ok` (`tools=11`).
+
 ## Post-v1.0 V2.2C — Project & Game File Builder (`fs.write_file`, `project.create`) & Auto-Launch (`2026-12-18`)
 - **Added:** `backend/echo_core/tools/project_builder.py` (traversal/extension validation, atomic UTF-8 writes, LLM + curated HTML5 game/app bundles) and `backend/tests/test_v2_2c_project_builder.py`.
 - **Modified:** Registered Tier-2 `fs.write_file` & `project.create` (`builtin.py`, `tools/__init__.py`, `app.py`, `tools=11`) with approval gating, Verifier post-conditions, and auto-launch; added `_sanitize_execution_args` preserving multiline payloads (`store.py`); wired project generation & reporting (`planner.py`, `reporter.py`); wired imperative build detection & bounded approval view (`ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, `ApprovalSheetView.swift`, `test_builtin_tools_and_scenario_f.py`, `test_v2_2b_web_research.py`, `EchoAppLaptopActionTests.swift`) (`ADR-086`).

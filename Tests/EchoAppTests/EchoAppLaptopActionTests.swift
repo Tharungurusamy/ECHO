@@ -542,4 +542,115 @@ struct EchoAppLaptopActionTests {
             ) == nil
         )
     }
+
+    @Test("V2.2D parses Markdown/code cards, handles Copy/Save/VS Code actions, and expands popover safely")
+    @MainActor
+    func vsCodeStyleWorkspacePanelAndCodeCards() async throws {
+        let sample = """
+        Here is a quick script:
+        ```python
+        print("hello echo")
+        ```
+        Now run `echo_snippet_1.py` or stream next block:
+        ```html
+        <h1>Live</h1>
+        """
+        let segments = ChatWorkspaceParser.parseSegments(sample)
+        #expect(segments.count == 4)
+        #expect(segments[0] == .markdown(id: 0, text: "Here is a quick script:"))
+        #expect(segments[1] == .codeBlock(id: 1, language: "python", code: "print(\"hello echo\")"))
+        #expect(segments[3] == .codeBlock(id: 3, language: "html", code: "<h1>Live</h1>"))
+
+        final class ActionLog: @unchecked Sendable {
+            private let lock = NSLock()
+            var copied: [String] = []
+            var savedPaths: [String] = []
+            var openedVSCode: [String] = []
+
+            func recordCopy(_ text: String) {
+                lock.lock()
+                copied.append(text)
+                lock.unlock()
+            }
+
+            func recordSave(_ path: String) {
+                lock.lock()
+                savedPaths.append(path)
+                lock.unlock()
+            }
+
+            func recordVSCode(_ path: String) {
+                lock.lock()
+                openedVSCode.append(path)
+                lock.unlock()
+            }
+        }
+
+        let log = ActionLog()
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-v22d-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let screen = ScreenDescriptor(
+            id: "main",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 30, width: 1440, height: 845),
+            backingScaleFactor: 2.0,
+            isPrimary: true
+        )
+
+        let controller = ChatPopoverController(
+            viewModelFactory: { initialTurns, onTurnsChanged in
+                ChatPopoverViewModel(
+                    initialTurns: initialTurns,
+                    streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+                    cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "r", status: "cancelled") },
+                    onTurnsChanged: onTurnsChanged,
+                    copyTextHandler: { log.recordCopy($0) },
+                    saveSnippetHandler: { filename, content in
+                        let dest = tempDir.appendingPathComponent(filename)
+                        try content.write(to: dest, atomically: true, encoding: .utf8)
+                        log.recordSave(dest.path)
+                        return dest.path
+                    },
+                    openInVSCodeHandler: { path in
+                        log.recordVSCode(path)
+                    },
+                    workspaceScanner: { [] }
+                )
+            },
+            anchorWindowProvider: { nil },
+            anchorFrameProvider: { CGRect(x: 1180, y: 200, width: 140, height: 180) },
+            screensProvider: { [screen] },
+            activationHandler: { _ in },
+            installLocalEventMonitors: false
+        )
+
+        controller.open()
+        defer { controller.close() }
+        let vm = try #require(controller.activeViewModel)
+        let compactFrame = try #require(controller.panel?.frame)
+        #expect(compactFrame.size == ChatPopoverController.defaultPopoverSize)
+
+        vm.toggleWorkspaceExpansion()
+        #expect(vm.isWorkspaceExpanded == true)
+        let expandedFrame = try #require(controller.panel?.frame)
+        #expect(expandedFrame.size == ChatPopoverController.expandedWorkspaceSize)
+        #expect(screen.visibleFrame.contains(expandedFrame))
+
+        vm.copyCodeSnippet("print(42)")
+        #expect(log.copied == ["print(42)"])
+        #expect(vm.workspaceToast?.contains("Copied") == true)
+
+        await vm.saveAndOpenSnippetInVSCode("<h1>Hi</h1>", language: "html")
+        #expect(log.savedPaths.count == 1)
+        #expect(log.openedVSCode == log.savedPaths)
+        #expect(vm.workspaceFiles.count == 1)
+        #expect(vm.selectedWorkspacePreview == "<h1>Hi</h1>")
+
+        vm.toggleWorkspaceExpansion()
+        #expect(vm.isWorkspaceExpanded == false)
+        #expect(controller.panel?.frame.size == ChatPopoverController.defaultPopoverSize)
+    }
 }

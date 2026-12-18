@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A`–`V2.2C` (`ADR-073`–`ADR-086`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`, `tools=11`) with auto-launch, `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`251/251` Swift tests across `59` suites in `26.463s` sequential `--no-parallel`**, `0` Swift warnings, **`137/137` `pytest` in `61.10s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A`–`V2.2D` (`ADR-073`–`ADR-087`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`, `tools=11`) with auto-launch, Interactive VS-Code-style Expandable Workspace (`780x580` Explorer + Markdown/Code Cards with Copy/Save/VS Code), `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, **`252/252` Swift tests across `59` suites in `26.710s` sequential `--no-parallel`**, `0` Swift warnings, **`137/137` `pytest` in `60.17s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-18 — Post-v1.0 `V2.2D`: Interactive VS-Code-Style Expandable Workspace Panel & Code Cards (`ADR-087`)
+- **Goal:** Upgrade ECHO's chat card into a collapsible VS-Code-style Workspace (`780x580` Explorer + Preview sidebar, Markdown rendering, and dark Code Cards with Copy / Save / Open-in-VS-Code actions) (`ADR-087`).
+- **Files Created:** `Sources/EchoApp/UI/ChatWorkspaceSupport.swift`.
+- **Files Modified:** `Sources/EchoApp/UI/{ChatPopoverController.swift,ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-087`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`252/252` Swift tests in `59` suites (`26.710s`)**, `0` Swift warnings, Ruff clean, **`137/137` `pytest` (`60.17s`)**, `Build complete (5.73s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` (`PID 15463`) verified `0600` `echo.sock` and `/v1/health` `ok` (`tools=11`).
 
 ### 2026-12-18 — Post-v1.0 `V2.2C`: Project & Game File Builder (`fs.write_file`, `project.create`) & Auto-Launch (`ADR-086`)
 - **Goal:** Enable ECHO to build runnable multi-file games and projects cleanly inside approved Desktop/Documents folders behind native `ApprovalSheet` confirmation and launch them automatically (`ADR-086`).

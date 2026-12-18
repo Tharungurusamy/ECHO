@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `PHASE-P` Milestone `P4` **COMPLETED & VERIFIED** (`2026-12-16`, `ADR-072`) — **`PHASE-A`–`PHASE-P` COMPLETE (`v1.0` Signed Off)**  
+> **Updated:** `Post-v1.0 V2.2D` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-087`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1` + `V2.2A`–`V2.2D`**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **Phase 14 (`PHASE-P` COMPLETED — `P1`–`P4` Verified)** — Integration & Optimization (**`73/73` = `100.0%`**) |
-| **Last Completed Milestone** | `P4` — UI/Behaviour Polish, Documentation Sync & Final System Review (`COMPLETED`, `ADR-072`, closes `PHASE-P` / ECHO v1.0) |
-| **Next Milestone** | None (`PHASE-A`–`PHASE-P` `73/73` complete — Ready for user review / post-v1.0 work) |
+| **Macro Phase** | **Post-v1.0 Expansion (`V2.1` + `V2.2A`–`V2.2D` Verified)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace (`ADR-073`–`ADR-087`) |
+| **Last Completed Milestone** | `V2.2D` — Interactive VS-Code-Style Expandable Workspace Panel & Code Cards (`COMPLETED`, `ADR-087`) |
+| **Next Milestone** | **`V2.3` — Visual Character/Bubble Polish, Launch at Login & Standalone `.dmg`** *(Awaiting User Approval)* |
 
 ---
 
@@ -74,10 +74,10 @@
 
 ## Blockers
 
-- None technical. Waiting for **User Approval Gate** before starting **`PHASE-P` Milestone `P3`**.
+- None technical. Waiting for **User Approval Gate** before starting **Stage `V2.3`**.
 
 ---
 
 ## Next Step
 
-Await user approval before starting **`PHASE-P` Milestone `P3` (Privacy, Security & TCC Boundary Audit)** (documented in [`docs/README.md`](README.md) & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md)).
+Await explicit user approval before starting **Stage `V2.3` (Visual Character/Bubble Polish, Launch at Login Toggle & Standalone `.dmg`)** (documented in [`docs/README.md`](README.md) & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md)).
