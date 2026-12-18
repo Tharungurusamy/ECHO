@@ -24,10 +24,11 @@ class ProviderKind(StrEnum):
     ANTHROPIC = "anthropic"
     GEMINI = "gemini"
     OLLAMA_LOCAL = "ollama_local"
+    CUSTOM = "custom"
 
     @property
     def requires_api_key(self) -> bool:
-        return self is not ProviderKind.OLLAMA_LOCAL
+        return self not in (ProviderKind.OLLAMA_LOCAL, ProviderKind.CUSTOM)
 
     @property
     def default_base_url(self) -> str:
@@ -36,6 +37,7 @@ class ProviderKind(StrEnum):
             ProviderKind.ANTHROPIC: "https://api.anthropic.com/v1",
             ProviderKind.GEMINI: "https://generativelanguage.googleapis.com/v1beta/openai",
             ProviderKind.OLLAMA_LOCAL: "http://127.0.0.1:11434/v1",
+            ProviderKind.CUSTOM: "http://127.0.0.1:8080/v1",
         }
         return defaults[self]
 
@@ -46,6 +48,7 @@ class ProviderKind(StrEnum):
             ProviderKind.ANTHROPIC: "claude-3-5-haiku-latest",
             ProviderKind.GEMINI: "gemini-2.5-flash",
             ProviderKind.OLLAMA_LOCAL: "qwen2.5:7b",
+            ProviderKind.CUSTOM: "mlx-community/Qwen2.5-7B-Instruct-4bit",
         }
         return defaults[self]
 
@@ -56,6 +59,7 @@ class ProviderKind(StrEnum):
             ProviderKind.ANTHROPIC: "claude-sonnet-4-20250514",
             ProviderKind.GEMINI: "gemini-2.5-pro",
             ProviderKind.OLLAMA_LOCAL: "qwen2.5:14b",
+            ProviderKind.CUSTOM: "mlx-community/Qwen2.5-14B-Instruct-4bit",
         }
         return defaults[self]
 
@@ -114,7 +118,7 @@ class LLMRequestConfig(BaseModel):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, ge=1)
     model_override: str | None = None
-    timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+    timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
     system_prompt: str | None = None
     retry_policy: RetryPolicy = Field(default_factory=RetryPolicy)
 

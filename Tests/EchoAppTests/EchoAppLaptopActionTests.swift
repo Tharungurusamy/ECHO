@@ -2,6 +2,8 @@ import Foundation
 import Testing
 @testable import EchoApp
 @testable import EchoBridge
+@testable import EchoPlatform
+@testable import EchoPresence
 
 @Suite("Desktop Action Routing & Safe Laptop Interaction Bridge Tests")
 struct EchoAppLaptopActionTests {
@@ -361,5 +363,50 @@ struct EchoAppLaptopActionTests {
         await failingVM.runDLBenchNow()
         #expect(failingVM.dlBenchReport == nil)
         #expect(failingVM.dlErrorBanner?.contains("DL Bench failed") == true)
+    }
+
+    @Test("V2.2A defaults stop auto-TTS voice-first replies and support Custom + Fallback engine config")
+    @MainActor
+    func multiProviderAndTextFirstSettingsDefaults() throws {
+        let defaults = EchoSettings.default
+        #expect(defaults.isAutoReadRepliesEnabled == false)
+        #expect(defaults.llmCustomBaseURL.isEmpty)
+        #expect(defaults.llmFallbackProviderId.isEmpty)
+        #expect(LLMProviderKind.custom.requiresAPIKey == false)
+        #expect(LLMProviderKind.custom.supportsOptionalAPIKey == true)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("echo_v22a_\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let settingsStore = SettingsStore(userDefaults: UserDefaults(suiteName: "echo.v22a.\(UUID().uuidString)")!)
+        let memCoord = try MemoryCoordinator(storageURL: dir.appendingPathComponent("mem.sqlite3"))
+        let vm = SettingsViewModel(
+            settingsStore: settingsStore,
+            memoryCoordinator: memCoord,
+            keychainStore: InMemoryKeychainStore(),
+            onRepositionDefaultAction: {},
+            onClearSavedOriginAction: {},
+            onRunMaintenanceAction: { MemoryMaintenanceReport() },
+            onReviewStateMutated: {}
+        )
+
+        vm.applyCustomEndpointPreset(
+            baseURL: "https://api.groq.com/openai/v1",
+            fastModel: "llama-3.1-8b-instant",
+            reasoningModel: "llama-3.3-70b-versatile",
+            label: "Groq Cloud"
+        )
+        #expect(vm.selectedLLMProvider == .custom)
+        #expect(vm.settings.llmCustomBaseURL == "https://api.groq.com/openai/v1")
+        #expect(vm.settings.llmFastModel == "llama-3.1-8b-instant")
+
+        vm.apiKeyDraft = "gsk_test_key_123456"
+        #expect(vm.saveAPIKeyDraft() == true)
+        #expect(vm.maskedAPIKeySummary != nil)
+
+        vm.selectFallbackProvider(.gemini)
+        #expect(vm.selectedFallbackProvider == .gemini)
+        #expect(vm.settings.llmFallbackProviderId == "gemini")
     }
 }

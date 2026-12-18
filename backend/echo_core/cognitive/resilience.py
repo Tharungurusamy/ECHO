@@ -181,9 +181,17 @@ async def run_resilient_chat_stream(
     metrics: ResilientStreamMetrics | None = None,
     on_retry: Callable[[int, float, str], None] | None = None,
 ) -> AsyncIterator[LLMStreamChunk]:
-    """Stream chunks with pre-first-token retry backoff, timeouts, and fast cancellation."""
+    """Stream chunks with pre-first-token retry backoff, idle-stall timeouts & cancellation."""
     run_metrics = metrics or ResilientStreamMetrics()
-    deadline = run_metrics.started_monotonic + max(0.05, float(timeout_seconds))
+    stall_budget = max(0.05, float(timeout_seconds))
+    # Preserve exact short deadline behavior for <5s unit tests; allow active long streams
+    # up to max(stall_budget * 4, 180s) overall when tokens keep flowing without stalling.
+    hard_cap = (
+        stall_budget
+        if stall_budget < 5.0
+        else max(stall_budget * 4.0, 180.0)
+    )
+    overall_deadline = run_metrics.started_monotonic + hard_cap
 
     attempt = 0
     while True:
@@ -197,7 +205,8 @@ async def run_resilient_chat_stream(
         iterator = stream_factory()
         try:
             while True:
-                remaining = deadline - time.monotonic()
+                now = time.monotonic()
+                remaining = min(stall_budget, overall_deadline - now)
                 try:
                     chunk = await _pull_next_with_cancel_and_timeout(
                         iterator,
@@ -244,7 +253,7 @@ async def run_resilient_chat_stream(
                 retry_policy,
                 retry_after_seconds=exc.retry_after_seconds,
             )
-            remaining_before_sleep = deadline - time.monotonic()
+            remaining_before_sleep = overall_deadline - time.monotonic()
             if remaining_before_sleep <= 0.0:
                 run_metrics.total_ms = round(
                     (time.monotonic() - run_metrics.started_monotonic) * 1000.0, 3

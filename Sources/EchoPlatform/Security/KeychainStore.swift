@@ -7,6 +7,7 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
     case anthropic = "anthropic"
     case gemini = "gemini"
     case ollamaLocal = "ollama_local"
+    case custom = "custom"
 
     public var id: String { rawValue }
 
@@ -15,11 +16,16 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
         case .openai: "OpenAI"
         case .anthropic: "Anthropic"
         case .gemini: "Google Gemini"
-        case .ollamaLocal: "Local (Ollama / OpenAI-Compatible)"
+        case .ollamaLocal: "Local (Ollama)"
+        case .custom: "Custom (MLX / LM Studio / Groq / OpenRouter)"
         }
     }
 
     public var requiresAPIKey: Bool {
+        self != .ollamaLocal && self != .custom
+    }
+
+    public var supportsOptionalAPIKey: Bool {
         self != .ollamaLocal
     }
 
@@ -33,6 +39,7 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
         case .anthropic: "claude-3-5-haiku-latest"
         case .gemini: "gemini-2.5-flash"
         case .ollamaLocal: "qwen2.5:7b"
+        case .custom: "mlx-community/Qwen2.5-7B-Instruct-4bit"
         }
     }
 
@@ -42,6 +49,7 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
         case .anthropic: "claude-3-7-sonnet-latest"
         case .gemini: "gemini-2.5-pro"
         case .ollamaLocal: "qwen2.5:14b"
+        case .custom: "mlx-community/Qwen2.5-14B-Instruct-4bit"
         }
     }
 
@@ -51,6 +59,7 @@ public enum LLMProviderKind: String, CaseIterable, Codable, Identifiable, Sendab
         case .anthropic: "https://api.anthropic.com/v1"
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
         case .ollamaLocal: "http://127.0.0.1:11434/v1"
+        case .custom: "http://127.0.0.1:8080/v1"
         }
     }
 }

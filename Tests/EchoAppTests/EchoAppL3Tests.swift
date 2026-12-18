@@ -41,12 +41,14 @@ struct EchoAppL3Tests {
 
         let cancelRecorder = CancelRecorder()
         let mockTTS = MockTTSProvider(simulatedDurationPerSentenceNs: 350_000_000)
+        let l3Settings = SettingsStore(userDefaults: defaults)
+        l3Settings.update { $0.isAutoReadRepliesEnabled = true }
 
         let delegate = AppDelegate(
             configuration: AppConfiguration(appName: "ECHO", activationPolicy: .prohibited),
             contextMonitor: EchoContextMonitor(configuration: ContextConfiguration(isMonitoringEnabled: false)),
             activityMonitor: EchoActivityMonitor(configuration: ActivityConfiguration(isActivityMonitoringEnabled: false)),
-            settingsStore: SettingsStore(userDefaults: defaults),
+            settingsStore: l3Settings,
             keychainStore: InMemoryKeychainStore(),
             settingsActivationHandler: { _ in },
             chatStreamHandler: { _ in

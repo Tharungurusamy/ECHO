@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` DL Inspector UI (`ADR-073`–`ADR-083`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, Continual Replay + Offline Bench UI inside `"Behaviour Inspector…"`, **`248/248` Swift tests across `59` suites in `26.515s` sequential `--no-parallel`**, `0` Swift warnings, **`129/129` `pytest` in `59.85s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` + `V2.2A` Multi-Engine AI & Text-First (`ADR-073`–`ADR-084`)** — Multi-engine OpenAI-compatible/MLX/LM Studio/Ollama/Cloud routing with primary->fallback failover, idle-stall chunk streaming & 12-turn context window, text-first defaults (`isAutoReadRepliesEnabled = false`), `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, DL Inspector UI, **`249/249` Swift tests across `59` suites in `26.980s` sequential `--no-parallel`**, `0` Swift warnings, **`131/131` `pytest` in `59.90s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-18 — Post-v1.0 `V2.2A`: Multi-Engine AI Routing, Long-Chat Idle-Stall Streaming & Text-First Defaults (`ADR-084`)
+- **Goal:** Decouple ECHO from single-engine `ollama_local` via custom endpoints + primary/fallback failover, fix long-chat timeouts/history bloat, and default chat replies to text-first (`isAutoReadRepliesEnabled = false`) (`ADR-084`).
+- **Files Created:** `backend/tests/test_v2_2a_multi_engine_and_resilience.py`.
+- **Files Modified:** `backend/echo_core/cognitive/{types.py,router.py,resilience.py,providers/openai_compatible.py}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoPlatform/Security/KeychainStore.swift`, `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/{UI/SettingsViewModel.swift,UI/SettingsView.swift,AppDelegate.swift}`, `Tests/EchoAppTests/{EchoAppLaptopActionTests.swift,EchoAppL3Tests.swift}`, `Documentation/*`, `docs/*` + `ADR-084`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`249/249` Swift tests in `59` suites (`26.980s`)**, `0` warnings, Ruff clean, **`131/131` `pytest` (`59.90s`)**, `Build complete (5.30s)`, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` (`PID 10348`) verified `/v1/health` and live `POST /v1/cognitive/config` (`custom` + `ollama_local` fallback) cleanly over `0600` `echo.sock`.
 
 ### 2026-12-18 — Post-v1.0 `V2.1`: Deep Learning Control Panel in `BehaviourInspector` (`ADR-083`)
 - **Goal:** Surface live `DL-1..DL-4` model metrics and gated continual learning controls directly inside `"Behaviour Inspector…"` (`ADR-083`).

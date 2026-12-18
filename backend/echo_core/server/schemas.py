@@ -122,6 +122,12 @@ class CognitiveConfigRequest(BaseModel):
     base_url: str | None = None
     api_key: SecretStr | None = None
     clear_api_key: bool = False
+    fallback_provider: ProviderKind | None = None
+    fallback_fast_model: str | None = None
+    fallback_reasoning_model: str | None = None
+    fallback_base_url: str | None = None
+    fallback_api_key: SecretStr | None = None
+    clear_fallback_api_key: bool = False
 
 
 class CognitiveHealthResponse(BaseModel):

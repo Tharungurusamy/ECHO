@@ -65,7 +65,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
     public var llmDefaultTier: String
     public var llmFastModel: String
     public var llmReasoningModel: String
+    public var llmCustomBaseURL: String
+    public var llmFallbackProviderId: String
     public var isVoiceEnabled: Bool
+    public var isAutoReadRepliesEnabled: Bool
     public var isVoiceMuted: Bool
     public var preferredVoiceIdentifier: String
     public var pushToTalkShortcutEnabled: Bool
@@ -93,7 +96,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         llmDefaultTier: String = "fast",
         llmFastModel: String = "qwen2.5:7b",
         llmReasoningModel: String = "qwen2.5:14b",
+        llmCustomBaseURL: String = "",
+        llmFallbackProviderId: String = "",
         isVoiceEnabled: Bool = true,
+        isAutoReadRepliesEnabled: Bool = false,
         isVoiceMuted: Bool = false,
         preferredVoiceIdentifier: String = "",
         pushToTalkShortcutEnabled: Bool = true,
@@ -120,7 +126,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.llmDefaultTier = Self.normalizeTier(llmDefaultTier)
         self.llmFastModel = Self.normalizeToken(llmFastModel, fallback: "qwen2.5:7b")
         self.llmReasoningModel = Self.normalizeToken(llmReasoningModel, fallback: "qwen2.5:14b")
+        self.llmCustomBaseURL = llmCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.llmFallbackProviderId = llmFallbackProviderId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.isVoiceEnabled = isVoiceEnabled
+        self.isAutoReadRepliesEnabled = isAutoReadRepliesEnabled
         self.isVoiceMuted = isVoiceMuted
         self.preferredVoiceIdentifier = preferredVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         self.pushToTalkShortcutEnabled = pushToTalkShortcutEnabled
@@ -172,7 +181,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             llmDefaultTier: llmDefaultTier,
             llmFastModel: llmFastModel,
             llmReasoningModel: llmReasoningModel,
+            llmCustomBaseURL: llmCustomBaseURL,
+            llmFallbackProviderId: llmFallbackProviderId,
             isVoiceEnabled: isVoiceEnabled,
+            isAutoReadRepliesEnabled: isAutoReadRepliesEnabled,
             isVoiceMuted: isVoiceMuted,
             preferredVoiceIdentifier: preferredVoiceIdentifier,
             pushToTalkShortcutEnabled: pushToTalkShortcutEnabled,
@@ -219,8 +231,14 @@ public struct EchoSettings: Codable, Sendable, Equatable {
                 ?? defaults.llmFastModel,
             llmReasoningModel: try container.decodeIfPresent(String.self, forKey: .llmReasoningModel)
                 ?? defaults.llmReasoningModel,
+            llmCustomBaseURL: try container.decodeIfPresent(String.self, forKey: .llmCustomBaseURL)
+                ?? defaults.llmCustomBaseURL,
+            llmFallbackProviderId: try container.decodeIfPresent(String.self, forKey: .llmFallbackProviderId)
+                ?? defaults.llmFallbackProviderId,
             isVoiceEnabled: try container.decodeIfPresent(Bool.self, forKey: .isVoiceEnabled)
                 ?? defaults.isVoiceEnabled,
+            isAutoReadRepliesEnabled: try container.decodeIfPresent(Bool.self, forKey: .isAutoReadRepliesEnabled)
+                ?? defaults.isAutoReadRepliesEnabled,
             isVoiceMuted: try container.decodeIfPresent(Bool.self, forKey: .isVoiceMuted)
                 ?? defaults.isVoiceMuted,
             preferredVoiceIdentifier: try container.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier)
@@ -260,7 +278,10 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         case llmDefaultTier
         case llmFastModel
         case llmReasoningModel
+        case llmCustomBaseURL
+        case llmFallbackProviderId
         case isVoiceEnabled
+        case isAutoReadRepliesEnabled
         case isVoiceMuted
         case preferredVoiceIdentifier
         case pushToTalkShortcutEnabled

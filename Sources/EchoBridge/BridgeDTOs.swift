@@ -246,6 +246,12 @@ public struct BridgeCognitiveConfigRequest: Codable, Equatable, Sendable {
     public let baseUrl: String?
     public let apiKey: String?
     public let clearApiKey: Bool
+    public let fallbackProvider: String?
+    public let fallbackFastModel: String?
+    public let fallbackReasoningModel: String?
+    public let fallbackBaseUrl: String?
+    public let fallbackApiKey: String?
+    public let clearFallbackApiKey: Bool
 
     enum CodingKeys: String, CodingKey {
         case provider
@@ -255,6 +261,12 @@ public struct BridgeCognitiveConfigRequest: Codable, Equatable, Sendable {
         case baseUrl = "base_url"
         case apiKey = "api_key"
         case clearApiKey = "clear_api_key"
+        case fallbackProvider = "fallback_provider"
+        case fallbackFastModel = "fallback_fast_model"
+        case fallbackReasoningModel = "fallback_reasoning_model"
+        case fallbackBaseUrl = "fallback_base_url"
+        case fallbackApiKey = "fallback_api_key"
+        case clearFallbackApiKey = "clear_fallback_api_key"
     }
 
     public init(
@@ -264,7 +276,13 @@ public struct BridgeCognitiveConfigRequest: Codable, Equatable, Sendable {
         reasoningModel: String? = nil,
         baseUrl: String? = nil,
         apiKey: String? = nil,
-        clearApiKey: Bool = false
+        clearApiKey: Bool = false,
+        fallbackProvider: String? = nil,
+        fallbackFastModel: String? = nil,
+        fallbackReasoningModel: String? = nil,
+        fallbackBaseUrl: String? = nil,
+        fallbackApiKey: String? = nil,
+        clearFallbackApiKey: Bool = false
     ) {
         self.provider = provider
         self.defaultTier = defaultTier
@@ -273,6 +291,12 @@ public struct BridgeCognitiveConfigRequest: Codable, Equatable, Sendable {
         self.baseUrl = baseUrl
         self.apiKey = apiKey
         self.clearApiKey = clearApiKey
+        self.fallbackProvider = fallbackProvider
+        self.fallbackFastModel = fallbackFastModel
+        self.fallbackReasoningModel = fallbackReasoningModel
+        self.fallbackBaseUrl = fallbackBaseUrl
+        self.fallbackApiKey = fallbackApiKey
+        self.clearFallbackApiKey = clearFallbackApiKey
     }
 }
 

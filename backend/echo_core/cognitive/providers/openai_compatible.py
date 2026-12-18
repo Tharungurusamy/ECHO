@@ -190,9 +190,16 @@ class OpenAICompatibleProvider:
         return serialized
 
     def _open_client(self, timeout_seconds: float) -> httpx.AsyncClient:
+        per_read = max(0.05, float(timeout_seconds))
         return httpx.AsyncClient(
             base_url=self._base_url,
-            timeout=httpx.Timeout(timeout_seconds),
+            timeout=httpx.Timeout(
+                timeout=per_read,
+                connect=min(15.0, per_read),
+                read=per_read,
+                write=min(15.0, per_read),
+                pool=min(15.0, per_read),
+            ),
             transport=self._transport,
         )
 

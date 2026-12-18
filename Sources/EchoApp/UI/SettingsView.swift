@@ -301,17 +301,80 @@ public struct SettingsView: View {
                     set: { $0.llmReasoningModel = $1 }
                 ))
 
+                TextField(
+                    "Endpoint URL (leave blank for default)",
+                    text: Binding(
+                        get: { viewModel.settings.llmCustomBaseURL },
+                        set: { viewModel.updateCustomBaseURL($0) }
+                    )
+                )
+
+                Picker(
+                    "Fallback Provider",
+                    selection: Binding(
+                        get: { viewModel.selectedFallbackProvider },
+                        set: { viewModel.selectFallbackProvider($0) }
+                    )
+                ) {
+                    Text("None").tag(Optional<LLMProviderKind>.none)
+                    ForEach(LLMProviderKind.allCases, id: \.self) { provider in
+                        if provider != viewModel.selectedLLMProvider {
+                            Text(provider.displayName).tag(Optional(provider))
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("Presets:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("MLX Server") {
+                        viewModel.applyCustomEndpointPreset(
+                            baseURL: "http://127.0.0.1:8080/v1",
+                            fastModel: "mlx-community/Qwen2.5-7B-Instruct-4bit",
+                            reasoningModel: "mlx-community/Qwen2.5-14B-Instruct-4bit",
+                            label: "Apple MLX (:8080)"
+                        )
+                    }
+                    Button("LM Studio") {
+                        viewModel.applyCustomEndpointPreset(
+                            baseURL: "http://127.0.0.1:1234/v1",
+                            fastModel: "qwen2.5-7b-instruct",
+                            reasoningModel: "qwen2.5-14b-instruct",
+                            label: "LM Studio (:1234)"
+                        )
+                    }
+                    Button("Groq") {
+                        viewModel.applyCustomEndpointPreset(
+                            baseURL: "https://api.groq.com/openai/v1",
+                            fastModel: "llama-3.1-8b-instant",
+                            reasoningModel: "llama-3.3-70b-versatile",
+                            label: "Groq Cloud"
+                        )
+                    }
+                    Button("OpenRouter") {
+                        viewModel.applyCustomEndpointPreset(
+                            baseURL: "https://openrouter.ai/api/v1",
+                            fastModel: "google/gemini-2.5-flash",
+                            reasoningModel: "anthropic/claude-sonnet-4",
+                            label: "OpenRouter"
+                        )
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
                 HStack {
                     Text("Credential Status")
                     Spacer()
-                    if !viewModel.selectedLLMProvider.requiresAPIKey {
-                        Text("Local (No API key required)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if let masked = viewModel.maskedAPIKeySummary {
+                    if let masked = viewModel.maskedAPIKeySummary {
                         Text("Keychain (\(masked))")
                             .font(.caption.monospaced())
                             .foregroundStyle(.green)
+                    } else if !viewModel.selectedLLMProvider.requiresAPIKey {
+                        Text(viewModel.selectedLLMProvider == .custom ? "Optional (Bearer key if needed)" : "Local (No API key required)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     } else {
                         Text("Not Configured")
                             .font(.caption)
@@ -319,21 +382,16 @@ public struct SettingsView: View {
                     }
                 }
 
-                if !viewModel.selectedLLMProvider.requiresAPIKey,
-                   let localEndpoint = viewModel.selectedLLMProvider.defaultBaseURL {
-                    HStack {
-                        Text("Local Endpoint")
-                        Spacer()
-                        Text(localEndpoint)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("Runs offline against your local Ollama daemon — no cloud API key needed.")
-                        .font(.caption)
+                HStack {
+                    Text("Active Endpoint")
+                    Spacer()
+                    Text(viewModel.effectiveBaseURLDisplay)
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
-                if viewModel.selectedLLMProvider.requiresAPIKey {
+                if viewModel.selectedLLMProvider.supportsOptionalAPIKey {
                     HStack(spacing: 8) {
                         SecureField(
                             "Paste API Key (saved only to macOS Keychain)",
@@ -370,6 +428,15 @@ public struct SettingsView: View {
                         set: { value in viewModel.updateSettings { $0.isVoiceEnabled = value } }
                     )
                 )
+
+                Toggle(
+                    "Auto-Read Chat Replies Aloud",
+                    isOn: Binding(
+                        get: { viewModel.settings.isAutoReadRepliesEnabled },
+                        set: { value in viewModel.updateSettings { $0.isAutoReadRepliesEnabled = value } }
+                    )
+                )
+                .disabled(!viewModel.settings.isVoiceEnabled)
 
                 Toggle(
                     "Mute Voice Output",

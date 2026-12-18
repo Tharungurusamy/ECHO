@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.2A — Multi-Engine AI Routing, Long-Chat Idle-Stall Streaming & Text-First Defaults (`2026-12-18`)
+- **Added:** `backend/tests/test_v2_2a_multi_engine_and_resilience.py` testing custom endpoint config, 503 primary -> fallback failover, 12-turn sliding memory cap, and idle-stall chunk streaming.
+- **Modified:** Added `ProviderKind.CUSTOM` (`custom`), `fallback_provider` pre-first-token failover, idle-stall chunk timeouts, explicit `httpx.Timeout`, and `short_term_memory.to_chat_messages(..., limit=12)` (`types.py`, `openai_compatible.py`, `resilience.py`, `router.py`, `schemas.py`, `app.py`); added `.custom`, `supportsOptionalAPIKey`, `llmCustomBaseURL`, `llmFallbackProviderId`, `isAutoReadRepliesEnabled = false`, endpoint presets, fallback picker, `120.0s` UDS timeout, and TTS gate (`KeychainStore.swift`, `EchoSettings.swift`, `BridgeDTOs.swift`, `UDSClient.swift`, `SettingsViewModel.swift`, `SettingsView.swift`, `AppDelegate.swift`, `EchoAppLaptopActionTests.swift`, `EchoAppL3Tests.swift`) (`ADR-084`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `249/249` Swift tests in `26.980s`, `0` warnings, Ruff clean, `131/131` `pytest` in `59.90s`, `CODESIGN_STRICT_OK`); live `dist/Echo.app` (`PID 10348`, `0600` `echo.sock`) verified `/v1/health` and `POST /v1/cognitive/config` (`custom` + `ollama_local` fallback).
+
 ## Post-v1.0 V2.1 — Deep Learning Control Panel in `BehaviourInspector` (`2026-12-18`)
 - **Modified:** Added typed JSON helpers (`BridgeDTOs.swift`), `runDLBenchNow()` / `runContinualLearningNow()` (`BehaviourInspectorViewModel.swift`), Section 9 **Deep Learning Stack (`DL-1–DL-4`)** (`BehaviourInspectorView.swift`), live UDS handlers (`AppDelegate.swift`), and unit tests (`EchoAppLaptopActionTests.swift`) (`ADR-083`).
 - **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `248/248` Swift tests in `26.515s`, `0` warnings, Ruff clean, `129/129` `pytest` in `59.85s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 8710`) healthy.

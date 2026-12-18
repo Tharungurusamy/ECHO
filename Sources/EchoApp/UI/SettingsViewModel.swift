@@ -189,6 +189,20 @@ public final class SettingsViewModel {
         LLMProviderKind(rawValue: settings.llmProviderId) ?? .ollamaLocal
     }
 
+    public var selectedFallbackProvider: LLMProviderKind? {
+        let trimmed = settings.llmFallbackProviderId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return LLMProviderKind(rawValue: trimmed)
+    }
+
+    public var effectiveBaseURLDisplay: String {
+        let custom = settings.llmCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty {
+            return custom
+        }
+        return selectedLLMProvider.defaultBaseURL ?? ""
+    }
+
     public var selectedLLMDefaultTier: LLMModelTier {
         LLMModelTier(rawValue: settings.llmDefaultTier) ?? .fast
     }
@@ -204,9 +218,43 @@ public final class SettingsViewModel {
                 if $0.llmReasoningModel == previous.defaultReasoningModel {
                     $0.llmReasoningModel = provider.defaultReasoningModel
                 }
+                $0.llmCustomBaseURL = ""
             }
         }
         refreshCognitiveKeychainState()
+        onCognitiveConfigChangedAction(settings, false)
+    }
+
+    public func selectFallbackProvider(_ provider: LLMProviderKind?) {
+        updateSettings {
+            $0.llmFallbackProviderId = provider?.rawValue ?? ""
+        }
+        onCognitiveConfigChangedAction(settings, false)
+    }
+
+    public func updateCustomBaseURL(_ url: String) {
+        updateSettings {
+            $0.llmCustomBaseURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        onCognitiveConfigChangedAction(settings, false)
+    }
+
+    public func applyCustomEndpointPreset(
+        baseURL: String,
+        fastModel: String,
+        reasoningModel: String,
+        label: String
+    ) {
+        updateSettings {
+            $0.llmProviderId = LLMProviderKind.custom.rawValue
+            $0.llmCustomBaseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            $0.llmFastModel = fastModel
+            $0.llmReasoningModel = reasoningModel
+        }
+        refreshCognitiveKeychainState()
+        cognitiveStatusBanner = MemoryOperationBanner(
+            message: "Configured custom endpoint preset: \(label)."
+        )
         onCognitiveConfigChangedAction(settings, false)
     }
 
@@ -220,7 +268,7 @@ public final class SettingsViewModel {
     @discardableResult
     public func saveAPIKeyDraft() -> Bool {
         let provider = selectedLLMProvider
-        guard provider.requiresAPIKey else {
+        guard provider.supportsOptionalAPIKey else {
             apiKeyDraft = ""
             cognitiveStatusBanner = MemoryOperationBanner(
                 message: "\(provider.displayName) runs locally and does not require a Keychain API key."

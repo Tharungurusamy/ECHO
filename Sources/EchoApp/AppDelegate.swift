@@ -628,15 +628,35 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let current = settingsStore.settings
         let provider = LLMProviderKind(rawValue: current.llmProviderId) ?? .ollamaLocal
-        let storedKey: String? = clearKey ? nil : (provider.requiresAPIKey ? (try? keychainStore.readAPIKey(for: provider)) : nil)
+        let storedKey: String? = clearKey
+            ? nil
+            : (provider.supportsOptionalAPIKey ? (try? keychainStore.readAPIKey(for: provider)) : nil)
+        let customBase = current.llmCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedBase = customBase.isEmpty ? provider.defaultBaseURL : customBase
+
+        let fallbackKind: LLMProviderKind? = {
+            let token = current.llmFallbackProviderId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !token.isEmpty else { return nil }
+            return LLMProviderKind(rawValue: token)
+        }()
+        let fallbackKey: String? = fallbackKind.flatMap { fb in
+            fb.supportsOptionalAPIKey ? (try? keychainStore.readAPIKey(for: fb)) : nil
+        }
+
         let request = BridgeCognitiveConfigRequest(
             provider: provider.rawValue,
             defaultTier: current.llmDefaultTier,
             fastModel: current.llmFastModel,
             reasoningModel: current.llmReasoningModel,
-            baseUrl: provider.defaultBaseURL,
+            baseUrl: resolvedBase,
             apiKey: storedKey,
-            clearApiKey: clearKey
+            clearApiKey: clearKey,
+            fallbackProvider: fallbackKind?.rawValue,
+            fallbackFastModel: fallbackKind?.defaultFastModel,
+            fallbackReasoningModel: fallbackKind?.defaultReasoningModel,
+            fallbackBaseUrl: fallbackKind?.defaultBaseURL,
+            fallbackApiKey: fallbackKey,
+            clearFallbackApiKey: false
         )
         let client = sidecarSupervisor.udsClient
         let previousTask = pendingCognitiveSyncTask
@@ -1914,6 +1934,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         guard let self,
                               self.isVoiceOutputEnabled,
                               self.settingsStore.settings.isVoiceEnabled,
+                              self.settingsStore.settings.isAutoReadRepliesEnabled,
                               !self.settingsStore.settings.isVoiceMuted else {
                             return
                         }

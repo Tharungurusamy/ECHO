@@ -38,6 +38,10 @@ class CognitiveRoutingConfig(BaseModel):
     fast_model: str = Field(default="gpt-4o-mini", min_length=1)
     reasoning_model: str = Field(default="gpt-4o", min_length=1)
     base_url: str | None = None
+    fallback_provider: ProviderKind | None = None
+    fallback_fast_model: str | None = None
+    fallback_reasoning_model: str | None = None
+    fallback_base_url: str | None = None
 
     def model_for_tier(self, tier: ModelTier) -> str:
         return self.fast_model if tier is ModelTier.FAST else self.reasoning_model
@@ -99,6 +103,12 @@ class ModelTierRouter:
         base_url: str | None = None,
         api_key: str | None = None,
         clear_api_key: bool = False,
+        fallback_provider: ProviderKind | None = None,
+        fallback_fast_model: str | None = None,
+        fallback_reasoning_model: str | None = None,
+        fallback_base_url: str | None = None,
+        fallback_api_key: str | None = None,
+        clear_fallback_api_key: bool = False,
     ) -> CognitiveRoutingConfig:
         """Apply non-secret routing settings and optional RAM-only Keychain credential."""
         target_provider = provider or self._config.provider
@@ -130,35 +140,79 @@ class ModelTierRouter:
             )
         )
 
+        resolved_fb_provider = fallback_provider
+        resolved_fb_base = (
+            fallback_base_url.strip()
+            if fallback_base_url and fallback_base_url.strip()
+            else (
+                resolved_fb_provider.default_base_url
+                if resolved_fb_provider is not None
+                else None
+            )
+        )
+        resolved_fb_fast = (
+            fallback_fast_model.strip()
+            if fallback_fast_model and fallback_fast_model.strip()
+            else (
+                resolved_fb_provider.default_fast_model
+                if resolved_fb_provider is not None
+                else None
+            )
+        )
+        resolved_fb_reason = (
+            fallback_reasoning_model.strip()
+            if fallback_reasoning_model and fallback_reasoning_model.strip()
+            else (
+                resolved_fb_provider.default_reasoning_model
+                if resolved_fb_provider is not None
+                else None
+            )
+        )
+
         self._config = CognitiveRoutingConfig(
             provider=target_provider,
             default_tier=default_tier or self._config.default_tier,
             fast_model=resolved_fast,
             reasoning_model=resolved_reasoning,
             base_url=resolved_base_url,
+            fallback_provider=resolved_fb_provider,
+            fallback_fast_model=resolved_fb_fast,
+            fallback_reasoning_model=resolved_fb_reason,
+            fallback_base_url=resolved_fb_base,
         )
 
         adapter = self._providers.get(target_provider)
         if adapter is None:
-            if target_provider in (
-                ProviderKind.OPENAI,
-                ProviderKind.OLLAMA_LOCAL,
-                ProviderKind.GEMINI,
-                ProviderKind.ANTHROPIC,
-            ):
-                adapter = OpenAICompatibleProvider(
-                    provider=target_provider,
-                    api_key=None if clear_api_key else api_key,
-                    base_url=resolved_base_url,
-                    transport=self._transport,
-                )
-                self._providers[target_provider] = adapter
+            adapter = OpenAICompatibleProvider(
+                provider=target_provider,
+                api_key=None if clear_api_key else api_key,
+                base_url=resolved_base_url,
+                transport=self._transport,
+            )
+            self._providers[target_provider] = adapter
         elif isinstance(adapter, OpenAICompatibleProvider):
             adapter.update_credentials(
                 api_key=api_key,
                 base_url=resolved_base_url,
                 clear_api_key=clear_api_key,
             )
+
+        if resolved_fb_provider is not None and resolved_fb_provider != target_provider:
+            fb_adapter = self._providers.get(resolved_fb_provider)
+            if fb_adapter is None:
+                fb_adapter = OpenAICompatibleProvider(
+                    provider=resolved_fb_provider,
+                    api_key=None if clear_fallback_api_key else fallback_api_key,
+                    base_url=resolved_fb_base,
+                    transport=self._transport,
+                )
+                self._providers[resolved_fb_provider] = fb_adapter
+            elif isinstance(fb_adapter, OpenAICompatibleProvider):
+                fb_adapter.update_credentials(
+                    api_key=fallback_api_key,
+                    base_url=resolved_fb_base,
+                    clear_api_key=clear_fallback_api_key,
+                )
 
         return self._config
 
@@ -174,7 +228,7 @@ class ModelTierRouter:
         model = self.resolve_model(resolved_cfg)
         return self.active_provider.stream_chat(messages, model=model, config=resolved_cfg)
 
-    def stream_chat_resilient(
+    async def stream_chat_resilient(
         self,
         messages: Sequence[ChatMessage],
         *,
@@ -183,20 +237,64 @@ class ModelTierRouter:
         metrics: ResilientStreamMetrics | None = None,
         on_retry: Callable[[int, float, str], None] | None = None,
     ) -> AsyncIterator[LLMStreamChunk]:
-        """Stream chunks with pre-first-token retry backoff, timeout guard & cancellation."""
+        """Stream chunks with pre-first-token retry backoff, idle timeout & provider failover."""
         if not messages:
             raise LLMProviderError("empty_messages", "Chat messages sequence cannot be empty.")
         resolved_cfg = config or LLMRequestConfig(tier=self._config.default_tier)
         model = self.resolve_model(resolved_cfg)
         provider = self.active_provider
-        return run_resilient_chat_stream(
-            lambda: provider.stream_chat(messages, model=model, config=resolved_cfg),
-            retry_policy=resolved_cfg.retry_policy,
-            timeout_seconds=resolved_cfg.timeout_seconds,
-            cancel_event=cancel_event,
-            metrics=metrics,
-            on_retry=on_retry,
-        )
+        run_metrics = metrics or ResilientStreamMetrics()
+
+        try:
+            async for chunk in run_resilient_chat_stream(
+                lambda: provider.stream_chat(messages, model=model, config=resolved_cfg),
+                retry_policy=resolved_cfg.retry_policy,
+                timeout_seconds=resolved_cfg.timeout_seconds,
+                cancel_event=cancel_event,
+                metrics=run_metrics,
+                on_retry=on_retry,
+            ):
+                yield chunk
+            return
+        except LLMProviderError as exc:
+            fb_kind = self._config.fallback_provider
+            if (
+                fb_kind is None
+                or fb_kind == self._config.provider
+                or run_metrics.has_emitted_content
+                or exc.code == "request_cancelled"
+                or (cancel_event is not None and cancel_event.is_set())
+            ):
+                raise
+            fb_provider = self._providers.get(fb_kind)
+            if fb_provider is None:
+                fb_provider = OpenAICompatibleProvider(
+                    provider=fb_kind,
+                    base_url=self._config.fallback_base_url or fb_kind.default_base_url,
+                    transport=self._transport,
+                )
+                self._providers[fb_kind] = fb_provider
+            fb_model = (
+                (
+                    self._config.fallback_reasoning_model
+                    if resolved_cfg.tier is ModelTier.REASONING
+                    else self._config.fallback_fast_model
+                )
+                or (
+                    fb_kind.default_reasoning_model
+                    if resolved_cfg.tier is ModelTier.REASONING
+                    else fb_kind.default_fast_model
+                )
+            )
+            async for chunk in run_resilient_chat_stream(
+                lambda: fb_provider.stream_chat(messages, model=fb_model, config=resolved_cfg),
+                retry_policy=resolved_cfg.retry_policy,
+                timeout_seconds=resolved_cfg.timeout_seconds,
+                cancel_event=cancel_event,
+                metrics=run_metrics,
+                on_retry=on_retry,
+            ):
+                yield chunk
 
     async def generate_structured(
         self,

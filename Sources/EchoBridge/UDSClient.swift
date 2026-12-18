@@ -282,7 +282,7 @@ public final class UDSClient: Sendable {
     /// Streams `POST /v1/cognitive/chat` Server-Sent Events incrementally over UDS (`G2`–`G3`).
     public func streamCognitiveChat(
         _ request: BridgeCognitiveChatRequest,
-        timeout: TimeInterval? = 30.0
+        timeout: TimeInterval? = 120.0
     ) -> AsyncThrowingStream<BridgeCognitiveSSEEvent, Error> {
         let socketURL = configuration.socketPath
         let effectiveTimeout = Self.sanitizedTimeout(timeout ?? request.timeoutSeconds ?? configuration.defaultTimeout)

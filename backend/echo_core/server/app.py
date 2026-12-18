@@ -801,6 +801,11 @@ def create_app(
             request.app.state, "cognitive_router", resolved_cognitive
         )
         raw_api_key = payload.api_key.get_secret_value() if payload.api_key is not None else None
+        raw_fb_key = (
+            payload.fallback_api_key.get_secret_value()
+            if payload.fallback_api_key is not None
+            else None
+        )
         cfg = router.configure(
             provider=payload.provider,
             default_tier=payload.default_tier,
@@ -809,6 +814,12 @@ def create_app(
             base_url=payload.base_url,
             api_key=raw_api_key,
             clear_api_key=payload.clear_api_key,
+            fallback_provider=payload.fallback_provider,
+            fallback_fast_model=payload.fallback_fast_model,
+            fallback_reasoning_model=payload.fallback_reasoning_model,
+            fallback_base_url=payload.fallback_base_url,
+            fallback_api_key=raw_fb_key,
+            clear_fallback_api_key=payload.clear_fallback_api_key,
         )
         report = await router.health(verify_network=False)
         logger.info(
@@ -1033,7 +1044,7 @@ def create_app(
 
                 outbound_messages: list[ChatMessage] = list(payload.messages)
                 if session_id and payload.include_memory_context:
-                    prior_turns = short_term_memory.to_chat_messages(session_id)
+                    prior_turns = short_term_memory.to_chat_messages(session_id, limit=12)
                     if prior_turns:
                         non_system_incoming = [
                             m for m in payload.messages if m.role is not ChatRole.SYSTEM
