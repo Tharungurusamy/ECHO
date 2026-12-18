@@ -80,6 +80,24 @@ class Reporter:
                     title = out.get("title") or out.get("final_url") or "Page"
                     excerpt = str(out.get("excerpt") or "")[:380]
                     highlights.append(f"{title}:\n{excerpt}\n{out.get('final_url', '')}")
+                elif step.tool_name == "fs.write_file" and out.get("path"):
+                    launched_note = " and opened it" if out.get("opened") else ""
+                    highlights.append(
+                        f"Wrote {out['path']} ({out.get('byte_size', 0)} bytes){launched_note}"
+                    )
+                elif step.tool_name == "project.create" and out.get("directory"):
+                    files = out.get("created_files") or []
+                    entry = out.get("entry_path") or out["directory"]
+                    entry_name = str(entry).rsplit("/", 1)[-1]
+                    launched_note = (
+                        f" and opened {entry_name}"
+                        if out.get("launched")
+                        else ""
+                    )
+                    highlights.append(
+                        f"Created {out.get('title', 'project')} in {out['directory']} "
+                        f"({len(files)} file(s)){launched_note}"
+                    )
             summary = base if not highlights else f"{base}\n" + "\n".join(highlights)
         elif task.status is TaskStatus.CANCELLED:
             reason = redact_secrets(task.error_message) if task.error_message else "Cancelled."

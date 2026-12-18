@@ -187,7 +187,7 @@ def test_web_wikipedia_search_and_fetch_page_agent_tools(tmp_path: Path) -> None
             security_gate=gate,
             web_client=web_client,
         )
-        assert len(specs) == 9
+        assert len(specs) == 11
         validated_fetch = registry.validate_call(
             "web.fetch_page",
             {"url": "https://arbitrary-public-site.example.org/docs"},

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,6 +41,53 @@ class TaskStepNotFoundError(KeyError):
 
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+_SENSITIVE_EXEC_KEYS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "authorization",
+        "cookie",
+        "credential",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "approval_token",
+    }
+)
+
+
+def _sanitize_execution_args(
+    value: Any,
+    *,
+    key_hint: str | None = None,
+    max_len: int = 512_000,
+) -> Any:
+    """Scrub secrets from executable tool arguments while preserving multi-line payloads."""
+    if key_hint is not None:
+        normalized_key = key_hint.strip().lower()
+        if normalized_key in _SENSITIVE_EXEC_KEYS or any(
+            marker in normalized_key for marker in ("secret", "password", "token", "api_key")
+        ):
+            return "[REDACTED]"
+
+    if isinstance(value, str):
+        cleaned = redact_secrets(value)
+        if len(cleaned) <= max_len:
+            return cleaned
+        return cleaned[: max_len - 3] + "..."
+    if isinstance(value, Mapping):
+        return {
+            str(k): _sanitize_execution_args(v, key_hint=str(k), max_len=max_len)
+            for k, v in list(value.items())[:32]
+        }
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+        return [_sanitize_execution_args(item, max_len=max_len) for item in list(value)[:24]]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return _sanitize_execution_args(str(value), max_len=max_len)
 
 
 class TaskStore:
@@ -96,7 +143,7 @@ class TaskStore:
                 safe_title = step.title.strip()[:240]
                 if not safe_title:
                     raise ValueError(f"Step {idx} title must not be empty.")
-                safe_args = sanitize_audit_value(dict(step.tool_args))
+                safe_args = _sanitize_execution_args(dict(step.tool_args))
                 if not isinstance(safe_args, dict):
                     safe_args = {}
                 tier = RiskTier(int(step.risk_tier))

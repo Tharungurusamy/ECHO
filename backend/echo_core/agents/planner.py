@@ -160,6 +160,14 @@ class Planner:
                     except PlannerError:
                         pass
 
+        project_plan = await self._try_build_project_plan(
+            cleaned_goal,
+            tier=tier,
+            max_risk_tier=max_risk_tier,
+        )
+        if project_plan is not None:
+            return project_plan
+
         if self.neural_router is not None and not any(
             sep in cleaned_goal.lower() for sep in (" and ", " then ", ", ")
         ):
@@ -257,6 +265,7 @@ class Planner:
             f"- Allowed apps for `app.open`: {apps_text}\n"
             f"- Allowed HTTPS domains for `browser.open_url`: {domains_text}\n"
             "- Free read-only web research tools: `web.wikipedia`, `web.search`, `web.fetch_page`\n"
+            "- Project & file creation (requires approval): `fs.write_file`, `project.create`\n"
             f"Only call tools from this catalog:\n"
             f"{json.dumps(tool_catalog, ensure_ascii=False)}"
         )
@@ -311,6 +320,80 @@ class Planner:
             title="Search the web",
             tool_name="web.search",
             tool_args={"query": decision.query_or_url},
+        )
+
+    async def _try_build_project_plan(
+        self,
+        goal: str,
+        *,
+        tier: ModelTier | None,
+        max_risk_tier: RiskTier | None,
+    ) -> TaskPlan | None:
+        if not self.registry.contains("project.create"):
+            return None
+        spec = self.registry.get("project.create")
+        if max_risk_tier is not None and spec.risk_tier > max_risk_tier:
+            return None
+
+        from echo_core.tools.project_builder import (
+            detect_project_build_goal,
+            generate_project_bundle,
+        )
+
+        match = detect_project_build_goal(goal)
+        if match is None:
+            return None
+
+        roots = self.security_gate.policy.resolved_roots()
+        if not roots:
+            return None
+
+        target_root = roots[0]
+        if match.root_hint:
+            for candidate in roots:
+                if candidate.name.lower() == match.root_hint.lower():
+                    target_root = candidate
+                    break
+
+        target_dir = target_root / "EchoProjects" / match.slug
+        if target_dir.exists():
+            suffix_idx = 2
+            while (target_root / "EchoProjects" / f"{match.slug}-{suffix_idx}").exists():
+                suffix_idx += 1
+            target_dir = target_root / "EchoProjects" / f"{match.slug}-{suffix_idx}"
+
+        bundle = await generate_project_bundle(
+            goal,
+            title=match.title,
+            router=self.router,
+            tier=tier,
+        )
+        step = PlannedStep(
+            title=f"Create project: {bundle.title}",
+            tool_name="project.create",
+            tool_args={
+                "directory": str(target_dir),
+                "title": bundle.title,
+                "files": [
+                    {"relative_path": f.relative_path, "content": f.content}
+                    for f in bundle.files
+                ],
+                "entry_file": bundle.entry_file,
+                "overwrite": False,
+                "launch_entry": True,
+            },
+        )
+        try:
+            validated = self._validate_steps([step])
+        except PlannerError:
+            return None
+        return TaskPlan(
+            goal=goal,
+            steps=validated,
+            rationale=(
+                f"Generated runnable project bundle '{bundle.title}' ({len(bundle.files)} files)."
+            ),
+            used_llm=bundle.used_llm,
         )
 
     @staticmethod

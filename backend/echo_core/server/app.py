@@ -215,6 +215,7 @@ from echo_core.server.watchdog import watch_parent_process
 from echo_core.storage.sqlite import SQLiteDatabase
 from echo_core.tools import (
     AppLauncher,
+    FileLauncher,
     RiskTier,
     ToolAuditLogger,
     ToolRegistry,
@@ -247,6 +248,7 @@ def create_app(
     web_client: WebResearchClient | None = None,
     app_launcher: AppLauncher | None = None,
     url_launcher: UrlLauncher | None = None,
+    file_launcher: FileLauncher | None = None,
     security_policy: SecurityPolicyConfig | None = None,
     approval_manager: ApprovalManager | None = None,
     verifier: Verifier | None = None,
@@ -333,6 +335,7 @@ def create_app(
             web_client=resolved_web_client,
             app_launcher=app_launcher,
             url_launcher=url_launcher,
+            file_launcher=file_launcher,
         )
     guarded_executor = GuardedToolExecutor(
         registry=resolved_tool_registry,

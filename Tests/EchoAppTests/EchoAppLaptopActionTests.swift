@@ -513,4 +513,33 @@ struct EchoAppLaptopActionTests {
         #expect(vm.openCitation(wikiCitation) == true)
         #expect(openedURLs.first?.absoluteString == "https://en.wikipedia.org/wiki/Alan_Turing")
     }
+
+    @Test("V2.2C detects imperative project/game build goals without hijacking coding questions")
+    @MainActor
+    func projectAndGameCreationRoutingDetection() {
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal(
+                "create a snake game",
+                forceActionMode: false
+            ) == "create a snake game"
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal(
+                "Can you build a tic tac toe web app on Desktop?",
+                forceActionMode: false
+            ) == nil
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal(
+                "Can you build a tic tac toe web app on Desktop",
+                forceActionMode: false
+            ) == "Can you build a tic tac toe web app on Desktop"
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal(
+                "How do I create a snake game in Python?",
+                forceActionMode: false
+            ) == nil
+        )
+    }
 }

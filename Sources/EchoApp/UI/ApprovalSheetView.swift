@@ -97,18 +97,24 @@ public struct ApprovalSheetView: View {
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(viewModel.sortedArgumentPairs, id: \.key) { pair in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(pair.key)
-                            .font(.caption.monospaced().weight(.semibold))
-                            .frame(minWidth: 110, alignment: .leading)
-                        Text(pair.value)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                        Spacer()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(viewModel.sortedArgumentPairs, id: \.key) { pair in
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(pair.key)
+                                    .font(.caption.monospaced().weight(.semibold))
+                                    .frame(minWidth: 110, alignment: .leading)
+                                Text(pair.value)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(4)
+                                    .textSelection(.enabled)
+                                Spacer()
+                            }
+                        }
                     }
                 }
+                .frame(maxHeight: 160)
             }
         }
         .padding(10)

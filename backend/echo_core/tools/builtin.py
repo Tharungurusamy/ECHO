@@ -16,6 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from echo_core.logging_utils import redact_secrets
 from echo_core.rag.retriever import HybridRetriever
+from echo_core.tools.project_builder import (
+    _MAX_PROJECT_TOTAL_BYTES,
+    atomic_write_utf8,
+    validate_safe_relative_path,
+    validate_write_target_extension,
+)
 from echo_core.tools.registry import ToolRegistry, ToolSpec
 from echo_core.tools.types import RiskTier
 from echo_core.tools.web_research import WebResearchClient, WebResearchError
@@ -131,6 +137,7 @@ def resolve_allowed_app_name(
 
 AppLauncher = Callable[[str, Path | None], Awaitable[bool] | bool]
 UrlLauncher = Callable[[str], Awaitable[bool] | bool]
+FileLauncher = Callable[[Path], Awaitable[bool] | bool]
 
 _MAX_READ_FILE_BYTES = 2 * 1024 * 1024
 
@@ -318,6 +325,57 @@ class WebFetchPageOutput(BaseModel):
     truncated: bool = False
 
 
+class FsWriteFileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=512)
+    content: str = Field(max_length=512_000)
+    create_parents: bool = True
+    overwrite: bool = False
+    open_after_write: bool = False
+
+
+class FsWriteFileOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    byte_size: int = 0
+    created: bool
+    overwritten: bool = False
+    opened: bool = False
+    ok: bool = True
+
+
+class ProjectFileSpecInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    relative_path: str = Field(min_length=1, max_length=200)
+    content: str = Field(max_length=512_000)
+
+
+class ProjectCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    directory: str = Field(min_length=1, max_length=512)
+    title: str = Field(min_length=1, max_length=120)
+    files: list[ProjectFileSpecInput] = Field(min_length=1, max_length=16)
+    entry_file: str | None = Field(default="index.html", max_length=200)
+    overwrite: bool = False
+    launch_entry: bool = True
+
+
+class ProjectCreateOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    directory: str
+    title: str
+    created_files: list[str] = Field(default_factory=list)
+    entry_path: str | None = None
+    launched: bool = False
+    total_bytes: int = 0
+    ok: bool = True
+
+
 async def _default_macos_app_launcher(app_name: str, target_path: Path | None) -> bool:
     cmd = ["/usr/bin/open", "-a", app_name]
     if target_path is not None:
@@ -358,6 +416,25 @@ async def _default_macos_url_launcher(url: str) -> bool:
     return True
 
 
+async def _default_macos_file_launcher(target: Path) -> bool:
+    proc = await asyncio.create_subprocess_exec(
+        "/usr/bin/open",
+        str(target),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=8.0)
+    if proc.returncode != 0:
+        from echo_core.security.gate import SecurityGateError
+
+        err = stderr_bytes.decode("utf-8", errors="replace").strip()
+        raise SecurityGateError(
+            "file_launch_failed",
+            f"macOS open returned {proc.returncode}: {err}",
+        )
+    return True
+
+
 def register_builtin_tools(
     *,
     registry: ToolRegistry,
@@ -368,12 +445,14 @@ def register_builtin_tools(
     allowed_apps: frozenset[str] = DEFAULT_ALLOWED_APPS,
     app_launcher: AppLauncher | None = None,
     url_launcher: UrlLauncher | None = None,
+    file_launcher: FileLauncher | None = None,
 ) -> list[ToolSpec]:
-    """Register ECHO's 9 core Tier 0–2 tools and post-condition checks onto `registry`."""
+    """Register ECHO's 11 core Tier 0–2 tools and post-condition checks onto `registry`."""
     from echo_core.security.gate import PathContainmentError, SecurityGateError
 
     resolved_app_launcher = app_launcher or _default_macos_app_launcher
     resolved_url_launcher = url_launcher or _default_macos_url_launcher
+    resolved_file_launcher = file_launcher or _default_macos_file_launcher
     resolved_web_client = web_client or WebResearchClient()
     normalized_apps = {name.strip().lower(): name.strip() for name in allowed_apps if name.strip()}
 
@@ -638,6 +717,146 @@ def register_builtin_tools(
             truncated=page.truncated,
         )
 
+    async def _handle_fs_write_file(args: FsWriteFileInput) -> FsWriteFileOutput:
+        target = security_gate.validate_path(args.path)
+        try:
+            validate_write_target_extension(target)
+        except ValueError as exc:
+            raise SecurityGateError("forbidden_file_type", str(exc)) from exc
+
+        if target.exists():
+            if target.is_dir():
+                raise SecurityGateError(
+                    "destination_is_directory",
+                    f"Destination '{target}' is a directory.",
+                )
+            if not args.overwrite:
+                raise SecurityGateError(
+                    "destination_exists",
+                    f"File '{target.name}' already exists and overwrite=False.",
+                )
+            existed = True
+        else:
+            existed = False
+
+        if not target.parent.exists() and not args.create_parents:
+            raise SecurityGateError(
+                "destination_parent_missing",
+                f"Parent directory '{target.parent}' does not exist.",
+            )
+
+        try:
+            byte_size = atomic_write_utf8(target, args.content)
+        except ValueError as exc:
+            raise SecurityGateError("write_rejected", str(exc)) from exc
+
+        opened = False
+        if args.open_after_write and target.suffix.lower() in {".html", ".htm"}:
+            launch_res = resolved_file_launcher(target)
+            if hasattr(launch_res, "__await__"):
+                opened = bool(await launch_res)
+            else:
+                opened = bool(launch_res)
+
+        return FsWriteFileOutput(
+            path=str(target),
+            byte_size=byte_size,
+            created=True,
+            overwritten=existed,
+            opened=opened,
+            ok=True,
+        )
+
+    async def _handle_project_create(args: ProjectCreateInput) -> ProjectCreateOutput:
+        project_dir = security_gate.validate_path(args.directory)
+        if project_dir in security_gate.policy.resolved_roots():
+            raise SecurityGateError(
+                "cannot_overwrite_root",
+                "Project directory must be a dedicated subfolder, not a root folder.",
+            )
+        if project_dir.exists() and project_dir.is_file():
+            raise SecurityGateError(
+                "destination_is_file",
+                f"Project path '{project_dir}' is an existing regular file.",
+            )
+
+        normalized_files: list[tuple[Path, str, str]] = []
+        total_bytes = 0
+        seen_rel: set[str] = set()
+        for item in args.files:
+            try:
+                rel = validate_safe_relative_path(item.relative_path)
+            except ValueError as exc:
+                raise SecurityGateError("invalid_project_file", str(exc)) from exc
+            if rel in seen_rel:
+                raise SecurityGateError(
+                    "duplicate_project_file",
+                    f"Duplicate relative path '{rel}' in project files.",
+                )
+            seen_rel.add(rel)
+
+            encoded_len = len(item.content.encode("utf-8"))
+            total_bytes += encoded_len
+            if total_bytes > _MAX_PROJECT_TOTAL_BYTES:
+                raise SecurityGateError(
+                    "project_too_large",
+                    f"Project payload exceeds {_MAX_PROJECT_TOTAL_BYTES} byte limit.",
+                )
+
+            project_dir.mkdir(parents=True, exist_ok=True)
+            resolved_dest = Path(os.path.realpath(str(project_dir / rel)))
+            try:
+                resolved_dest.relative_to(project_dir)
+            except ValueError as exc:
+                raise SecurityGateError(
+                    "path_outside_allowlist",
+                    f"Project file '{rel}' escapes target directory.",
+                ) from exc
+            if resolved_dest.exists() and not args.overwrite:
+                raise SecurityGateError(
+                    "destination_exists",
+                    f"Project file '{rel}' already exists and overwrite=False.",
+                )
+            normalized_files.append((resolved_dest, rel, item.content))
+
+        created_paths: list[str] = []
+        for dest_path, _rel, file_content in normalized_files:
+            atomic_write_utf8(dest_path, file_content)
+            created_paths.append(str(dest_path))
+
+        entry_path: Path | None = None
+        if args.entry_file:
+            candidate_rel = args.entry_file.strip()
+            for dest_path, rel, _ in normalized_files:
+                if rel == candidate_rel:
+                    entry_path = dest_path
+                    break
+        if entry_path is None and normalized_files:
+            entry_path = normalized_files[0][0]
+
+        launched = False
+        if args.launch_entry and entry_path is not None:
+            launch_target = (
+                entry_path
+                if entry_path.suffix.lower() in {".html", ".htm"}
+                else project_dir
+            )
+            launch_res = resolved_file_launcher(launch_target)
+            if hasattr(launch_res, "__await__"):
+                launched = bool(await launch_res)
+            else:
+                launched = bool(launch_res)
+
+        return ProjectCreateOutput(
+            directory=str(project_dir),
+            title=args.title.strip(),
+            created_files=created_paths,
+            entry_path=str(entry_path) if entry_path is not None else None,
+            launched=launched,
+            total_bytes=total_bytes,
+            ok=True,
+        )
+
     specs = [
         ToolSpec(
             name="fs.search",
@@ -686,6 +905,28 @@ def register_builtin_tools(
             input_model=WebFetchPageInput,
             output_model=WebFetchPageOutput,
             handler=_handle_web_fetch_page,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="fs.write_file",
+            description=(
+                "Write a validated UTF-8 text/code file inside approved folders "
+                "(requires approval)."
+            ),
+            risk_tier=RiskTier.DESTRUCTIVE_EXTERNAL,
+            input_model=FsWriteFileInput,
+            output_model=FsWriteFileOutput,
+            handler=_handle_fs_write_file,  # type: ignore[arg-type]
+        ),
+        ToolSpec(
+            name="project.create",
+            description=(
+                "Create a multi-file runnable project or HTML5 game inside approved folders "
+                "and launch it (requires approval)."
+            ),
+            risk_tier=RiskTier.DESTRUCTIVE_EXTERNAL,
+            input_model=ProjectCreateInput,
+            output_model=ProjectCreateOutput,
+            handler=_handle_project_create,  # type: ignore[arg-type]
         ),
         ToolSpec(
             name="fs.organize",
@@ -744,8 +985,36 @@ def register_builtin_tools(
             lambda out, _args: isinstance(out, WebFetchPageOutput)
             and bool(out.final_url),
         )
+        verifier.register_post_condition(
+            "fs.write_file",
+            lambda out, _args: _verify_fs_write_file(out),  # type: ignore[arg-type]
+        )
+        verifier.register_post_condition(
+            "project.create",
+            lambda out, _args: _verify_project_create(out),  # type: ignore[arg-type]
+        )
 
     return specs
+
+
+def _verify_fs_write_file(out: Any) -> tuple[bool, str]:
+    if not isinstance(out, FsWriteFileOutput):
+        return False, "Unexpected fs.write_file output type."
+    target = Path(out.path)
+    if not target.is_file():
+        return False, f"Post-condition failed: written file '{out.path}' missing."
+    return True, "Verified written file exists on disk."
+
+
+def _verify_project_create(out: Any) -> tuple[bool, str]:
+    if not isinstance(out, ProjectCreateOutput):
+        return False, "Unexpected project.create output type."
+    if not out.created_files:
+        return False, "Post-condition failed: project created 0 files."
+    for file_path in out.created_files:
+        if not Path(file_path).is_file():
+            return False, f"Post-condition failed: project file '{file_path}' missing."
+    return True, f"Verified {len(out.created_files)} project file(s) exist on disk."
 
 
 def _verify_fs_organize(out: Any) -> tuple[bool, str]:

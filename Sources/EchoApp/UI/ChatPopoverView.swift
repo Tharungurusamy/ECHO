@@ -10,8 +10,8 @@ public struct ChatPopoverView: View {
     private static let starterPrompts: [(icon: String, label: String, prompt: String)] = [
         ("message.fill", "Open WhatsApp", "open WhatsApp"),
         ("book.pages.fill", "Search Wikipedia", "Search Wikipedia for Quantum Computing"),
+        ("gamecontroller.fill", "Build Snake Game", "Create a Snake game on Desktop"),
         ("folder.fill", "Desktop Files", "find files on Desktop"),
-        ("arrow.down.circle.fill", "Downloads", "list files in Downloads"),
     ]
 
     public init(

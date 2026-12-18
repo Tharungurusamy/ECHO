@@ -369,8 +369,29 @@ public final class ChatPopoverViewModel {
         let mentionsUserFolder = lower.contains("desktop") || lower.contains("documents") || lower.contains("downloads")
         let hasFileVerb = lower.contains("find ") || lower.contains("search ") || lower.contains("list ")
             || lower.contains("show ") || lower.contains("organize ") || lower.contains("move ")
-            || lower.contains("read ")
+            || lower.contains("read ") || lower.contains("write ")
         if mentionsUserFolder && hasFileVerb {
+            return trimmed
+        }
+
+        let questionStarters = ["how ", "why ", "what ", "when ", "where ", "who ", "explain ", "describe "]
+        let isQuestion = lower.contains("?") || questionStarters.contains(where: { lower.hasPrefix($0) })
+        let buildVerbs = ["create ", "build ", "make ", "generate ", "develop ", "design "]
+        let projectNouns = [
+            "game", "snake", "tetris", "pong", "breakout", "tic tac toe", "tic-tac-toe",
+            "calculator", "timer", "pomodoro", "todo", "website", "webpage", "web app",
+            "webapp", "landing page", "portfolio", "dashboard", "project", "app",
+        ]
+        var normalizedBuild = lower
+        for prefix in ["can you please ", "could you please ", "can you ", "could you ", "please "] {
+            if normalizedBuild.hasPrefix(prefix) {
+                normalizedBuild = String(normalizedBuild.dropFirst(prefix.count))
+                break
+            }
+        }
+        if !isQuestion,
+           buildVerbs.contains(where: { normalizedBuild.hasPrefix($0) }),
+           projectNouns.contains(where: { normalizedBuild.contains($0) }) {
             return trimmed
         }
 
