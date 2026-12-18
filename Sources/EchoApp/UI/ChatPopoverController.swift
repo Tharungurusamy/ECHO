@@ -11,7 +11,7 @@ private final class ChatFloatingPanel: NSPanel {
 @MainActor
 public final class ChatPopoverController: NSObject, NSWindowDelegate {
     public static let defaultPopoverSize = CGSize(width: 380, height: 460)
-    public static let expandedWorkspaceSize = CGSize(width: 820, height: 590)
+    public static let expandedWorkspaceSize = CGSize(width: 860, height: 600)
 
     public private(set) var panel: NSPanel?
     public private(set) var activeViewModel: ChatPopoverViewModel?

@@ -350,6 +350,63 @@ async def generate_project_bundle(
     return build_fallback_project_bundle(goal, title=title)
 
 
+_OUTER_CODE_FENCE_RE = re.compile(
+    r"^\s*```[a-zA-Z0-9_-]*\s*\n(.*?)\n?```\s*$",
+    re.DOTALL,
+)
+
+
+def strip_outer_code_fences(raw_text: str) -> str:
+    """Strip an outer Markdown ```lang ... ``` wrapper from generated file content."""
+    text = raw_text.strip()
+    match = _OUTER_CODE_FENCE_RE.match(text)
+    if match is not None:
+        return match.group(1)
+    return raw_text.strip("\n")
+
+
+async def propose_file_edit(
+    *,
+    target_name: str,
+    existing_content: str,
+    instruction: str,
+    router: ModelTierRouter,
+    tier: ModelTier | None = None,
+) -> str:
+    """Ask `ModelTierRouter` to update an existing workspace file according to `instruction`."""
+    directive = (
+        "You are ECHO's Code & Project Editor.\n"
+        "Return ONLY the complete updated contents of the file requested by the user.\n"
+        "Do NOT wrap the output in markdown backticks or explanatory prose.\n"
+        "Preserve working parts of the file while applying the exact edit requested."
+    )
+    bounded_existing = existing_content[:48_000]
+    prompt_body = (
+        f"File: {target_name}\n"
+        f"Edit instruction: {instruction.strip()}\n\n"
+        f"Current content:\n{bounded_existing}"
+    )
+    config = LLMRequestConfig(
+        tier=tier or router.config.default_tier,
+        temperature=0.15,
+        max_tokens=3600,
+        system_prompt=directive,
+    )
+    chunks: list[str] = []
+    async for chunk in router.stream_chat(
+        [ChatMessage(role=ChatRole.USER, content=prompt_body)],
+        config=config,
+    ):
+        if chunk.delta_text:
+            chunks.append(chunk.delta_text)
+    updated = strip_outer_code_fences("".join(chunks))
+    if not updated.strip():
+        raise ValueError("AI editor returned empty file contents.")
+    if len(updated.encode("utf-8")) > _MAX_WRITE_FILE_BYTES:
+        raise ValueError(f"Edited file exceeds {_MAX_WRITE_FILE_BYTES} byte safety limit.")
+    return updated
+
+
 def summarize_created_files_metadata(files: Sequence[Any]) -> str:
     """Compact human summary string for telemetry and approval UI."""
     names = [str(getattr(f, "relative_path", f.get("relative_path", ""))) for f in files[:6]]

@@ -1974,6 +1974,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                             goal: "Save workspace file \(filename)"
                         )
                     },
+                    aiEditFileHandler: { path, instruction in
+                        let task = try await client.runAgentTask(
+                            BridgeAgentRunRequest(
+                                goal: "Edit \(path): \(instruction)",
+                                waitForCompletion: true
+                            ),
+                            timeout: 135.0
+                        )
+                        if task.status.lowercased() != "completed" {
+                            throw NSError(
+                                domain: "EchoWorkspace",
+                                code: 4,
+                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "AI file edit was denied or failed."]
+                            )
+                        }
+                        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                              let updated = String(data: data.prefix(32 * 1024), encoding: .utf8) else {
+                            return ""
+                        }
+                        return updated
+                    },
                     runCodeFileHandler: { path in
                         let filename = URL(fileURLWithPath: path).lastPathComponent
                         let task = try await client.runAgentTask(

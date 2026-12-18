@@ -103,6 +103,23 @@ public struct WorkspaceExecutionOutput: Equatable, Sendable {
     }
 }
 
+/// Active display tab for a selected file inside ECHO's Workspace Explorer (`V2.5`).
+public enum WorkspaceViewMode: String, Equatable, Sendable, CaseIterable {
+    case view
+    case edit
+    case preview
+}
+
+/// Security gate restricting embedded WebKit HTML previews strictly to local project files (`V2.5`).
+public enum WorkspaceWebPreviewPolicy {
+    public static func isAllowedNavigation(url: URL, projectDirectory: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let resolvedDir = projectDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        return resolvedURL == resolvedDir || resolvedURL.hasPrefix(resolvedDir + "/")
+    }
+}
+
 /// Pure parsers and file helpers supporting Markdown/Code cards and the expandable Workspace drawer.
 public enum ChatWorkspaceParser {
     /// Splits markdown prose and fenced ```lang code blocks (supporting active partial streams).

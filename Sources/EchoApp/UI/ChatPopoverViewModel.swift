@@ -68,6 +68,7 @@ public final class ChatPopoverViewModel {
     public typealias CopyTextHandler = @MainActor (String) -> Void
     public typealias SaveSnippetHandler = @Sendable (_ filename: String, _ content: String) async throws -> String
     public typealias SaveWorkspaceFileHandler = @Sendable (_ path: String, _ content: String) async throws -> Void
+    public typealias AIEditFileHandler = @Sendable (_ path: String, _ instruction: String) async throws -> String
     public typealias RunCodeFileHandler = @Sendable (_ path: String) async throws -> WorkspaceExecutionOutput
     public typealias OpenInVSCodeHandler = @Sendable (_ targetPath: String) async throws -> Void
     public typealias WorkspaceScanner = @Sendable () -> [WorkspaceFileEntry]
@@ -85,7 +86,13 @@ public final class ChatPopoverViewModel {
     public private(set) var selectedWorkspaceFileId: String?
     public private(set) var selectedWorkspacePreview: String?
     public var workspaceEditorDraft: String = ""
-    public private(set) var isWorkspaceEditing: Bool = false
+    public private(set) var workspaceViewMode: WorkspaceViewMode = .view
+    public var isWorkspaceEditing: Bool {
+        workspaceViewMode == .edit
+    }
+    public private(set) var previewRevision: Int = 0
+    public var aiEditInstruction: String = ""
+    public private(set) var isAIEditingFile: Bool = false
     public private(set) var isWorkspaceSaving: Bool = false
     public private(set) var isRunningWorkspaceCode: Bool = false
     public private(set) var consoleOutput: WorkspaceExecutionOutput?
@@ -150,6 +157,7 @@ public final class ChatPopoverViewModel {
     private let copyTextHandler: CopyTextHandler
     private let saveSnippetHandler: SaveSnippetHandler?
     private let saveWorkspaceFileHandler: SaveWorkspaceFileHandler?
+    private let aiEditFileHandler: AIEditFileHandler?
     private let runCodeFileHandler: RunCodeFileHandler?
     private let openInVSCodeHandler: OpenInVSCodeHandler?
     private let workspaceScanner: WorkspaceScanner
@@ -184,6 +192,7 @@ public final class ChatPopoverViewModel {
         },
         saveSnippetHandler: SaveSnippetHandler? = nil,
         saveWorkspaceFileHandler: SaveWorkspaceFileHandler? = nil,
+        aiEditFileHandler: AIEditFileHandler? = nil,
         runCodeFileHandler: RunCodeFileHandler? = nil,
         openInVSCodeHandler: OpenInVSCodeHandler? = nil,
         workspaceScanner: @escaping WorkspaceScanner = {
@@ -216,6 +225,7 @@ public final class ChatPopoverViewModel {
         self.copyTextHandler = copyTextHandler
         self.saveSnippetHandler = saveSnippetHandler
         self.saveWorkspaceFileHandler = saveWorkspaceFileHandler
+        self.aiEditFileHandler = aiEditFileHandler
         self.runCodeFileHandler = runCodeFileHandler
         self.openInVSCodeHandler = openInVSCodeHandler
         self.workspaceScanner = workspaceScanner
@@ -284,7 +294,7 @@ public final class ChatPopoverViewModel {
         openedWorkspaceRootPath = resolved.path
         let scanned = folderScanner(resolved)
         workspaceFiles = Array(scanned.prefix(48))
-        isWorkspaceEditing = false
+        workspaceViewMode = .view
         workspaceEditorDraft = ""
         if let firstFile = workspaceFiles.first(where: { $0.sourceKind != .project && $0.isEditableText }) ?? workspaceFiles.first {
             selectWorkspaceFile(firstFile)
@@ -300,7 +310,7 @@ public final class ChatPopoverViewModel {
     public func resetWorkspaceToDefaultFolders() {
         openedWorkspaceRootPath = nil
         workspaceFiles = []
-        isWorkspaceEditing = false
+        workspaceViewMode = .view
         workspaceEditorDraft = ""
         refreshWorkspaceFiles()
         if let first = workspaceFiles.first {
@@ -313,8 +323,15 @@ public final class ChatPopoverViewModel {
 
     /// Selects a tracked Workspace file and loads a safe bounded text preview when readable.
     public func selectWorkspaceFile(_ entry: WorkspaceFileEntry) {
+        if !workspaceFiles.contains(where: { $0.id == entry.id }) {
+            workspaceFiles.insert(entry, at: 0)
+        }
         selectedWorkspaceFileId = entry.id
-        isWorkspaceEditing = false
+        if workspaceViewMode == .preview && !entry.isWebPreviewable {
+            workspaceViewMode = .view
+        } else if workspaceViewMode == .edit {
+            workspaceViewMode = .view
+        }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDir), !isDir.boolValue else {
             selectedWorkspacePreview = "Project folder: \(entry.path)"
@@ -329,17 +346,42 @@ public final class ChatPopoverViewModel {
         }
         selectedWorkspacePreview = raw
         workspaceEditorDraft = raw
+        previewRevision += 1
+    }
+
+    /// Switches between View, Edit, and sandboxed WebKit Play/Preview modes (`V2.5`).
+    public func setWorkspaceViewMode(_ mode: WorkspaceViewMode) {
+        guard let selected = selectedWorkspaceFile else {
+            workspaceViewMode = .view
+            return
+        }
+        switch mode {
+        case .view:
+            workspaceViewMode = .view
+        case .edit:
+            guard selected.isEditableText else { return }
+            workspaceEditorDraft = selectedWorkspacePreview ?? ""
+            workspaceViewMode = .edit
+        case .preview:
+            guard selected.isWebPreviewable else { return }
+            workspaceViewMode = .preview
+            previewRevision += 1
+        }
+    }
+
+    /// Forces a clean reload of the embedded local HTML/Game WebKit preview (`V2.5`).
+    public func reloadWorkspacePreview() {
+        previewRevision += 1
     }
 
     /// Toggles inline text editing for the active Workspace file (`V2.4`).
     public func toggleWorkspaceEditMode() {
         guard let selected = selectedWorkspaceFile, selected.isEditableText else { return }
-        if !isWorkspaceEditing {
-            workspaceEditorDraft = selectedWorkspacePreview ?? ""
-            isWorkspaceEditing = true
+        if workspaceViewMode != .edit {
+            setWorkspaceViewMode(.edit)
         } else {
             workspaceEditorDraft = selectedWorkspacePreview ?? ""
-            isWorkspaceEditing = false
+            workspaceViewMode = .view
         }
     }
 
@@ -360,8 +402,44 @@ public final class ChatPopoverViewModel {
         do {
             try await handler(selected.path, workspaceEditorDraft)
             selectedWorkspacePreview = workspaceEditorDraft
-            isWorkspaceEditing = false
+            workspaceViewMode = selected.isWebPreviewable ? .preview : .view
+            previewRevision += 1
             workspaceToast = "Saved \(selected.title)."
+            return true
+        } catch {
+            errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+            return false
+        }
+    }
+
+    /// Asks ECHO to modify the currently selected Workspace file through `ApprovalSheet` (`V2.5`).
+    @discardableResult
+    public func submitAIEditForSelectedFile() async -> Bool {
+        let instruction = aiEditInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let selected = selectedWorkspaceFile,
+              selected.isEditableText,
+              !instruction.isEmpty,
+              !isAIEditingFile else {
+            return false
+        }
+        guard let handler = aiEditFileHandler else {
+            errorBanner = "AI file editor handler is unavailable."
+            return false
+        }
+        isAIEditingFile = true
+        defer { isAIEditingFile = false }
+        do {
+            let updatedText = try await handler(selected.path, instruction)
+            selectedWorkspacePreview = updatedText
+            workspaceEditorDraft = updatedText
+            aiEditInstruction = ""
+            previewRevision += 1
+            if selected.isWebPreviewable {
+                workspaceViewMode = .preview
+            } else if workspaceViewMode == .edit {
+                workspaceViewMode = .view
+            }
+            workspaceToast = "Updated \(selected.title)."
             return true
         } catch {
             errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)

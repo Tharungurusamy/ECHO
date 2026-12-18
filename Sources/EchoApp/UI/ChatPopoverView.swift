@@ -68,8 +68,8 @@ public struct ChatPopoverView: View {
             }
         }
         .frame(
-            width: viewModel.isWorkspaceExpanded ? 780 : 380,
-            height: viewModel.isWorkspaceExpanded ? 580 : 460
+            width: viewModel.isWorkspaceExpanded ? 860 : 380,
+            height: viewModel.isWorkspaceExpanded ? 600 : 460
         )
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -506,12 +506,35 @@ public struct ChatPopoverView: View {
                             .help("Run \(selected.title) in ECHO sandbox")
                             .accessibilityLabel("Run selected file")
                         }
+                        Button(viewModel.workspaceViewMode == .view ? "• View" : "View") {
+                            viewModel.setWorkspaceViewMode(.view)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                         if selected.isEditableText {
-                            Button(viewModel.isWorkspaceEditing ? "View" : "Edit") {
-                                viewModel.toggleWorkspaceEditMode()
+                            Button(viewModel.workspaceViewMode == .edit ? "• Edit" : "Edit") {
+                                viewModel.setWorkspaceViewMode(.edit)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
+                        }
+                        if selected.isWebPreviewable {
+                            Button(viewModel.workspaceViewMode == .preview ? "• Play" : "Play") {
+                                viewModel.setWorkspaceViewMode(.preview)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        }
+                        if viewModel.workspaceViewMode == .preview {
+                            Button {
+                                viewModel.reloadWorkspacePreview()
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help("Reload live preview")
                         }
                         if viewModel.isWorkspaceEditing {
                             Button("Save") {
@@ -528,12 +551,23 @@ public struct ChatPopoverView: View {
                         .controlSize(.mini)
                     }
 
-                    if viewModel.isWorkspaceEditing {
+                    if viewModel.workspaceViewMode == .preview && selected.isWebPreviewable {
+                        WorkspaceWebPreviewView(
+                            filePath: selected.path,
+                            revision: viewModel.previewRevision
+                        )
+                        .frame(minHeight: 190, maxHeight: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+                        )
+                    } else if viewModel.isWorkspaceEditing {
                         TextEditor(text: $viewModel.workspaceEditorDraft)
                             .font(.system(size: 11, design: .monospaced))
                             .scrollContentBackground(.hidden)
                             .padding(6)
-                            .frame(minHeight: 110, maxHeight: 210)
+                            .frame(minHeight: 120, maxHeight: 210)
                             .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 6))
                     } else if let preview = viewModel.selectedWorkspacePreview {
                         ScrollView([.vertical, .horizontal]) {
@@ -545,6 +579,39 @@ public struct ChatPopoverView: View {
                         }
                         .padding(6)
                         .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                    }
+
+                    if selected.isEditableText {
+                        HStack(spacing: 6) {
+                            TextField(
+                                "Ask ECHO to edit \(selected.title)…",
+                                text: $viewModel.aiEditInstruction
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.mini)
+                            .disabled(viewModel.isAIEditingFile)
+                            .onSubmit {
+                                Task { _ = await viewModel.submitAIEditForSelectedFile() }
+                            }
+
+                            Button {
+                                Task { _ = await viewModel.submitAIEditForSelectedFile() }
+                            } label: {
+                                if viewModel.isAIEditingFile {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Text("AI Edit")
+                                        .font(.caption2.weight(.semibold))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(
+                                viewModel.isAIEditingFile
+                                    || viewModel.aiEditInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
+                        }
                     }
                 }
                 .padding(10)
@@ -560,7 +627,7 @@ public struct ChatPopoverView: View {
             Divider().opacity(0.35)
             HStack(spacing: 6) {
                 Circle().fill(.green).frame(width: 6, height: 6)
-                Text("13 Tools · Editor · Run")
+                Text("13 Tools · Preview · AI Edit")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -568,7 +635,7 @@ public struct ChatPopoverView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .frame(width: 265)
+        .frame(width: 315)
         .background(Color.black.opacity(0.12))
     }
 

@@ -823,4 +823,83 @@ struct EchoAppLaptopActionTests {
         #expect(vm.consoleOutput == nil)
         #expect(vm.isConsoleExpanded == false)
     }
+
+    @Test("V2.5 enforces local-only WebKit preview policy and AI active-file editing")
+    @MainActor
+    func embeddedPreviewPolicyAndAIEdit() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("echo-v25-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let projectDir = tempRoot.appendingPathComponent("Desktop/EchoProjects/snake", isDirectory: true)
+        let cssDir = projectDir.appendingPathComponent("styles", isDirectory: true)
+        let outsideFile = tempRoot.appendingPathComponent("secret.html")
+        try FileManager.default.createDirectory(at: cssDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let indexHTML = projectDir.appendingPathComponent("index.html")
+        let cssFile = cssDir.appendingPathComponent("app.css")
+        try "<h1>Snake Game V1</h1>".write(to: indexHTML, atomically: true, encoding: .utf8)
+        try "body { color: white; }".write(to: cssFile, atomically: true, encoding: .utf8)
+        try "<h1>Outside</h1>".write(to: outsideFile, atomically: true, encoding: .utf8)
+
+        #expect(WorkspaceWebPreviewPolicy.isAllowedNavigation(url: indexHTML, projectDirectory: projectDir) == true)
+        #expect(WorkspaceWebPreviewPolicy.isAllowedNavigation(url: cssFile, projectDirectory: projectDir) == true)
+        #expect(WorkspaceWebPreviewPolicy.isAllowedNavigation(url: outsideFile, projectDirectory: projectDir) == false)
+        #expect(
+            WorkspaceWebPreviewPolicy.isAllowedNavigation(
+                url: URL(string: "https://evil.example.com")!,
+                projectDirectory: projectDir
+            ) == false
+        )
+
+        final class EditLog: @unchecked Sendable {
+            private let lock = NSLock()
+            var edits: [(String, String)] = []
+
+            func record(_ path: String, _ instruction: String) {
+                lock.lock()
+                edits.append((path, instruction))
+                lock.unlock()
+            }
+        }
+        let editLog = EditLog()
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "r", status: "cancelled") },
+            aiEditFileHandler: { path, instruction in
+                editLog.record(path, instruction)
+                let updated = "<h1>Snake Game V2 (Dark Mode)</h1>"
+                try updated.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+                return updated
+            },
+            workspaceScanner: { [] }
+        )
+
+        let htmlEntry = WorkspaceFileEntry(title: "index.html", path: indexHTML.path, language: "html", sourceKind: .project)
+        let cssEntry = WorkspaceFileEntry(title: "app.css", path: cssFile.path, language: "css", sourceKind: .file)
+
+        vm.selectWorkspaceFile(htmlEntry)
+        let rev0 = vm.previewRevision
+        vm.setWorkspaceViewMode(.preview)
+        #expect(vm.workspaceViewMode == .preview)
+        #expect(vm.previewRevision == rev0 + 1)
+
+        vm.reloadWorkspacePreview()
+        #expect(vm.previewRevision == rev0 + 2)
+
+        vm.aiEditInstruction = "add Dark Mode title"
+        let ok = await vm.submitAIEditForSelectedFile()
+        #expect(ok == true)
+        #expect(editLog.edits.count == 1)
+        #expect(vm.aiEditInstruction.isEmpty)
+        #expect(vm.selectedWorkspacePreview == "<h1>Snake Game V2 (Dark Mode)</h1>")
+        #expect(vm.workspaceViewMode == .preview)
+        #expect(vm.previewRevision == rev0 + 3)
+
+        // Switching to a non-HTML file falls out of .preview mode automatically.
+        vm.selectWorkspaceFile(cssEntry)
+        #expect(vm.workspaceViewMode == .view)
+        vm.setWorkspaceViewMode(.preview)
+        #expect(vm.workspaceViewMode == .view)
+    }
 }

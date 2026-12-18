@@ -46,7 +46,10 @@ let package = Package(
         .executableTarget(
             name: "EchoApp",
             dependencies: ["EchoPresence", "EchoBehaviour", "EchoBridge", "EchoPlatform"],
-            path: "Sources/EchoApp"
+            path: "Sources/EchoApp",
+            linkerSettings: [
+                .linkedFramework("WebKit"),
+            ]
         ),
         .testTarget(
             name: "EchoBehaviourTests",

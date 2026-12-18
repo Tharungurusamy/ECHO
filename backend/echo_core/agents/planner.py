@@ -21,6 +21,10 @@ _DIRECT_OPEN_APP_RE = re.compile(
     r"^(?:please\s+|can you\s+)?(?:open|launch|start)\s+(?:the\s+)?(.+?)(?:\s+please)?[.!]?$",
     re.IGNORECASE,
 )
+_DIRECT_EDIT_FILE_RE = re.compile(
+    r"^(?:edit|update|modify)\s+(?:file\s+)?(/[^\s:]+)\s*:\s*(.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 class PlannerError(RuntimeError):
@@ -159,6 +163,14 @@ class Planner:
                         )
                     except PlannerError:
                         pass
+
+        edit_plan = await self._try_build_file_edit_plan(
+            cleaned_goal,
+            tier=tier,
+            max_risk_tier=max_risk_tier,
+        )
+        if edit_plan is not None:
+            return edit_plan
 
         project_plan = await self._try_build_project_plan(
             cleaned_goal,
@@ -397,6 +409,91 @@ class Planner:
                 f"Generated runnable project bundle '{bundle.title}' ({len(bundle.files)} files)."
             ),
             used_llm=bundle.used_llm,
+        )
+
+    async def _try_build_file_edit_plan(
+        self,
+        goal: str,
+        *,
+        tier: ModelTier | None,
+        max_risk_tier: RiskTier | None,
+    ) -> TaskPlan | None:
+        match = _DIRECT_EDIT_FILE_RE.match(goal.strip())
+        if match is None:
+            return None
+        if not self.registry.contains("fs.write_file"):
+            return None
+        spec = self.registry.get("fs.write_file")
+        if max_risk_tier is not None and spec.risk_tier > max_risk_tier:
+            raise PlannerError(
+                "risk_tier_exceeded",
+                "fs.write_file exceeds the requested maximum risk tier.",
+            )
+
+        raw_path, instruction = match.group(1).strip(), match.group(2).strip()
+        if not instruction:
+            raise PlannerError("empty_edit_instruction", "Edit instruction must not be empty.")
+        try:
+            target = self.security_gate.validate_path(raw_path)
+        except SecurityGateError as exc:
+            raise PlannerError(exc.code, exc.message) from exc
+
+        from echo_core.tools.project_builder import (
+            propose_file_edit,
+            validate_write_target_extension,
+        )
+
+        try:
+            validate_write_target_extension(target)
+        except ValueError as exc:
+            raise PlannerError("forbidden_file_type", str(exc)) from exc
+        if not target.is_file():
+            raise PlannerError(
+                "target_not_found",
+                f"Target file '{target}' does not exist.",
+            )
+        if self.router is None:
+            raise PlannerError(
+                "planner_unconfigured",
+                "Cognitive router is unavailable to edit workspace files.",
+            )
+
+        try:
+            existing = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise PlannerError(
+                "unreadable_target",
+                f"Could not read '{target.name}': {exc}",
+            ) from exc
+
+        try:
+            updated = await propose_file_edit(
+                target_name=target.name,
+                existing_content=existing,
+                instruction=instruction,
+                router=self.router,
+                tier=tier,
+            )
+        except ValueError as exc:
+            raise PlannerError("invalid_ai_edit", str(exc)) from exc
+
+        step = PlannedStep(
+            title=f"Update {target.name}",
+            tool_name="fs.write_file",
+            tool_args={
+                "path": str(target),
+                "content": updated,
+                "create_parents": False,
+                "overwrite": True,
+                "open_after_write": False,
+            },
+        )
+        validated = self._validate_steps([step])
+        return TaskPlan(
+            goal=goal,
+            steps=validated,
+            rationale=f"AI-proposed update for '{target.name}' pending ApprovalSheet confirmation.",
+            used_llm=True,
         )
 
     @staticmethod

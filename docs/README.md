@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.4` Release (`ADR-073`–`ADR-089`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`) with auto-launch, Interactive VS-Code-style Expandable Workspace (`820x590` Folder Explorer + Inline Editor + Markdown/Code Cards + Sandboxed `code.run` Console, `tools=13`), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`4.8M`), **`254/254` Swift tests across `59` suites in `27.177s` sequential `--no-parallel`**, `0` Swift warnings, **`138/138` `pytest` in `60.49s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.5` Release (`ADR-073`–`ADR-090`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`), Interactive VS-Code-style Expandable Workspace (`860x600` Folder Explorer + Inline Editor + Embedded `WKWebView` Game/HTML Preview + `"Ask ECHO to edit…"` + Sandboxed `code.run` Console, `tools=13`), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`4.9M`), **`255/255` Swift tests across `59` suites in `26.930s` sequential `--no-parallel`**, `0` Swift warnings, **`140/140` `pytest` in `60.58s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-18 — Post-v1.0 `V2.5`: Sandboxed Embedded WebKit Preview & AI Active-File Editor (`ADR-090`)
+- **Goal:** Play generated HTML5 games/web apps inside ECHO's Workspace card via sandboxed local `WKWebView` (`Play`) and request targeted AI edits on any open Workspace file behind `ApprovalSheet` (`ADR-090`).
+- **Files Created:** `Sources/EchoApp/UI/WorkspaceWebPreviewView.swift`, `backend/tests/test_v2_5_preview_and_ai_edit.py`.
+- **Files Modified:** `Package.swift`, `backend/echo_core/tools/project_builder.py`, `backend/echo_core/agents/planner.py`, `Sources/EchoApp/UI/{ChatWorkspaceSupport.swift,ChatPopoverController.swift,ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-090`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`255/255` Swift tests in `59` suites (`26.930s`)**, `0` Swift warnings, Ruff clean, **`140/140` `pytest` (`60.58s`)**, `Build complete (6.30s)`, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`4.9M`); live `dist/Echo.app` (`PID 19254`, sidecar `PID 19256`) healthy (`0600` `echo.sock`, `tools=13`).
 
 ### 2026-12-18 — Post-v1.0 `V2.4`: Workspace Folder Browser, Inline File Editor & Sandboxed Run Console (`ADR-089`)
 - **Goal:** Upgrade ECHO's expandable VS-Code-style Workspace panel to browse approved Desktop/Documents folders, edit text/code inline, and execute `.py`/`.js`/`.mjs`/`.swift` scripts safely behind `ApprovalSheet` (`code.run`) with live Console output (`ADR-089`).

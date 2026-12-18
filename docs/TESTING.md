@@ -136,16 +136,16 @@ Verified in Step 1 that Apple Command Line Tools (`Swift 6.3.3`, `Testing.framew
   - `open -g -n "dist/Echo.app"` bound `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock` and answered HTTP `200` `/v1/health` (`status=ok`, `python_version=3.12.16`, `sqlite journal=wal,migrations=[1, 2, 3, 4, 5, 6, 7, 8, 9]`, `behaviour_nn v0.1.0`, `agent_runtime tools=6`).
   - Clean `osascript -e 'tell application "Echo" to quit'` exited with **`ZERO_ORPHANS`** and **`LOGS_SECRET_FREE`**.
 
-### 3.5 Post-v1.0 Deep Learning & `V2.1`–`V2.4` Latest Verification (`2026-12-18`, `ADR-073`–`ADR-089`)
-- **Latest `./scripts/verify.sh` Gate (`V2.4`):**
+### 3.5 Post-v1.0 Deep Learning & `V2.1`–`V2.5` Latest Verification (`2026-12-18`, `ADR-073`–`ADR-090`)
+- **Latest `./scripts/verify.sh` Gate (`V2.5`):**
   - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/network leaks)
   - `swift build`: **`0`** Swift compiler warnings
-  - `swift test --no-parallel`: **`254/254` Swift tests across `59` suites passed in `27.177s`**
+  - `swift test --no-parallel`: **`255/255` Swift tests across `59` suites passed in `26.930s`**
   - `ruff check echo_core tests`: **`All checks passed!`**
-  - `pytest -q`: **`138/138` passed in `60.49s`** (`2` third-party warnings)
-  - `bundle-app.sh` + `codesign --verify --deep --strict`: `Build of product 'EchoApp' complete! (6.08s)`, **`CODESIGN_STRICT_OK`**
-- **Standalone `.dmg` & Live `dist/Echo.app` Verification (`PID 18242`, Sidecar `PID 18244`):**
-  - `./scripts/package-dmg.sh`: built and checksum-verified `dist/ECHO-macOS.dmg` (`4.8M` via `hdiutil verify`).
+  - `pytest -q`: **`140/140` passed in `60.58s`** (`2` third-party warnings)
+  - `bundle-app.sh` + `codesign --verify --deep --strict`: `Build of product 'EchoApp' complete! (6.30s)`, **`CODESIGN_STRICT_OK`**
+- **Standalone `.dmg` & Live `dist/Echo.app` Verification (`PID 19254`, Sidecar `PID 19256`):**
+  - `./scripts/package-dmg.sh`: built and checksum-verified `dist/ECHO-macOS.dmg` (`4.9M` via `hdiutil verify`).
   - Live runtime: `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock`, `/v1/health` `status=ok`, `behaviour_nn version=v0.3.0`, `intent_router version=v1.0.0`, `agent_runtime tools=13`.
   - Complete chronological post-v1.0 test ledger is maintained in [`Documentation/TEST_HISTORY.md`](../Documentation/TEST_HISTORY.md).
 

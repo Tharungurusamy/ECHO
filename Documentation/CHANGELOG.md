@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.5 — Sandboxed Embedded WebKit Preview & AI Active-File Editor (`2026-12-18`)
+- **Added:** `Sources/EchoApp/UI/WorkspaceWebPreviewView.swift` (`WKWebView` locked to local project directory via `WorkspaceWebPreviewPolicy`) and `backend/tests/test_v2_5_preview_and_ai_edit.py`.
+- **Modified:** Linked `WebKit` strictly on `EchoApp` (`Package.swift`); added `strip_outer_code_fences` + `propose_file_edit` (`project_builder.py`) and `_try_build_file_edit_plan` (`planner.py`); added `WorkspaceViewMode`, `WorkspaceWebPreviewPolicy`, `submitAIEditForSelectedFile`, `View / Edit / Play` toolbar, reload button, `selectWorkspaceFile` fix, and `860x600` frame parity (`ChatWorkspaceSupport.swift`, `ChatPopoverController.swift`, `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, `AppDelegate.swift`); added Swift test coverage (`EchoAppLaptopActionTests.swift`) (`ADR-090`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `255/255` Swift tests in `59` suites `26.930s`, `0` Swift warnings, Ruff clean, `140/140` `pytest` `60.58s`, `CODESIGN_STRICT_OK`); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`4.9M`); live `dist/Echo.app` (`PID 19254`, sidecar `PID 19256`) healthy (`0600` `echo.sock`, `tools=13`).
+
 ## Post-v1.0 V2.4 — Workspace Folder Browser, Inline File Editor & Sandboxed Run Console (`2026-12-18`)
 - **Added:** `backend/echo_core/tools/code_runner.py` (`run_sandboxed_code`, `list_directory_tree`, non-shell `python3 -I`/`node`/`swift` isolation, secret scrubbing & timeout kill) and `backend/tests/test_v2_4_workspace_editor_and_runner.py`.
 - **Modified:** Registered `fs.list_tree` (`READ_ONLY`) & `code.run` (`GUI_AUTOMATION`, `tools=13`) across `builtin.py`, `tools/__init__.py`, `planner.py`, and `reporter.py`; added step `output` decoding on `BridgeAgentTaskStepResponse` (`BridgeDTOs.swift`); upgraded Workspace (`820x590`, folder open, inline `TextEditor`, Save/Run toolbar, collapsible Console) across `ChatWorkspaceSupport.swift`, `ChatPopoverController.swift`, `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, and `AppDelegate.swift`; added tests in `test_builtin_tools_and_scenario_f.py`, `test_v2_2b_web_research.py`, and `EchoAppLaptopActionTests.swift` (`ADR-089`).
