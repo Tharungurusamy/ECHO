@@ -4,6 +4,10 @@
 
 ---
 
+## Post-v1.0 V2.1 — Deep Learning Control Panel in `BehaviourInspector` (`2026-12-18`)
+- **Modified:** Added typed JSON helpers (`BridgeDTOs.swift`), `runDLBenchNow()` / `runContinualLearningNow()` (`BehaviourInspectorViewModel.swift`), Section 9 **Deep Learning Stack (`DL-1–DL-4`)** (`BehaviourInspectorView.swift`), live UDS handlers (`AppDelegate.swift`), and unit tests (`EchoAppLaptopActionTests.swift`) (`ADR-083`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `248/248` Swift tests in `26.515s`, `0` warnings, Ruff clean, `129/129` `pytest` in `59.85s`, `CODESIGN_STRICT_OK`); live `Echo.app` (`PID 8710`) healthy.
+
 ## Post-v1.0 Stage DL-4 — Continual Replay Learning & Offline DL Bench (`2026-12-17`)
 - **Added:** `backend/echo_core/evaluation/{__init__.py,dl_bench.py}` (`run_deep_learning_bench`), `backend/echo_core/learning/continual.py` (`ContinualLearningCoordinator` with bounded `NeuralUCBBandit` adaptation & `>=80%`-anchor rehearsal fine-tuning + safety/golden/latency non-regression gates), and `backend/tests/test_dl4_continual_learning_and_bench.py`.
 - **Modified:** Exported `ContinualLearningCoordinator` (`learning/__init__.py`); added `GET /v1/dl/bench` & `POST /v1/dl/continual/run` with hot-reload (`schemas.py`, `app.py`); added `BridgeDLBenchResponse`, `BridgeDLContinualRequest`/`Response`, `fetchDLBenchmark`, `runContinualLearning` (`BridgeDTOs.swift`, `UDSClient.swift`) + Swift Codable tests (`EchoAppLaptopActionTests.swift`) (`ADR-082`).

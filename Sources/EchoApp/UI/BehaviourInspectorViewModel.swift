@@ -203,8 +203,16 @@ public struct BehaviourInspectorSnapshot: Equatable, Sendable {
 @MainActor
 @Observable
 public final class BehaviourInspectorViewModel {
+    public typealias DLBenchHandler = @Sendable () async throws -> BridgeDLBenchResponse
+    public typealias DLContinualHandler = @Sendable () async throws -> BridgeDLContinualResponse
+
     public private(set) var snapshot: BehaviourInspectorSnapshot
     public var statusMessage: String?
+    public private(set) var dlBenchReport: BridgeDLBenchResponse?
+    public private(set) var continualResult: BridgeDLContinualResponse?
+    public private(set) var isDLBenchRunning: Bool = false
+    public private(set) var isContinualRunning: Bool = false
+    public private(set) var dlErrorBanner: String?
 
     private let snapshotProvider: () -> BehaviourInspectorSnapshot
     private let onSetQuietMode: (Bool) -> Void
@@ -213,6 +221,8 @@ public final class BehaviourInspectorViewModel {
     private let onEvaluateStepNow: () -> Void
     private let onReloadConfig: () -> BehaviourConfigLoadResult
     private let onReconnectBackend: () -> Void
+    private let onFetchDLBench: DLBenchHandler?
+    private let onRunContinualLearning: DLContinualHandler?
 
     public init(
         snapshotProvider: @escaping () -> BehaviourInspectorSnapshot,
@@ -221,7 +231,9 @@ public final class BehaviourInspectorViewModel {
         onFlushTelemetry: @escaping () -> Int = { 0 },
         onEvaluateStepNow: @escaping () -> Void = {},
         onReloadConfig: @escaping () -> BehaviourConfigLoadResult = { BehaviourConfigLoader.loadDefault() },
-        onReconnectBackend: @escaping () -> Void = {}
+        onReconnectBackend: @escaping () -> Void = {},
+        onFetchDLBench: DLBenchHandler? = nil,
+        onRunContinualLearning: DLContinualHandler? = nil
     ) {
         self.snapshotProvider = snapshotProvider
         self.onSetQuietMode = onSetQuietMode
@@ -230,6 +242,8 @@ public final class BehaviourInspectorViewModel {
         self.onEvaluateStepNow = onEvaluateStepNow
         self.onReloadConfig = onReloadConfig
         self.onReconnectBackend = onReconnectBackend
+        self.onFetchDLBench = onFetchDLBench
+        self.onRunContinualLearning = onRunContinualLearning
         self.snapshot = snapshotProvider()
     }
 
@@ -275,5 +289,49 @@ public final class BehaviourInspectorViewModel {
         onReconnectBackend()
         refresh()
         statusMessage = "Requested AI backend sidecar reconnection."
+    }
+
+    /// Runs the unified Stage DL-4 offline bench across DL-1..DL-3 over UDS.
+    public func runDLBenchNow() async {
+        guard !isDLBenchRunning else { return }
+        guard let handler = onFetchDLBench else {
+            dlErrorBanner = "DL benchmark handler unavailable."
+            return
+        }
+        isDLBenchRunning = true
+        dlErrorBanner = nil
+        defer { isDLBenchRunning = false }
+        do {
+            let report = try await handler()
+            dlBenchReport = report
+            refresh()
+            let gateText = report.allGatesPassed ? "All DL gates passed" : "Failed: \(report.failedGates.joined(separator: ", "))"
+            statusMessage = String(format: "DL Bench complete in %.2fs — %@.", report.totalEvalSeconds, gateText)
+        } catch {
+            dlErrorBanner = "DL Bench failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Runs gated continual replay learning (NeuralUCB + anchor-rehearsal Intent Router tuning).
+    public func runContinualLearningNow() async {
+        guard !isContinualRunning else { return }
+        guard let handler = onRunContinualLearning else {
+            dlErrorBanner = "Continual learning handler unavailable."
+            return
+        }
+        isContinualRunning = true
+        dlErrorBanner = nil
+        defer { isContinualRunning = false }
+        do {
+            let result = try await handler()
+            continualResult = result
+            refresh()
+            let promoSummary = result.routerPromoted
+                ? "promoted router \(result.newRouterVersion ?? "updated")"
+                : "router unchanged (\(result.rejectedReasons.isEmpty ? "no new replay or skipped" : result.rejectedReasons.joined(separator: ", ")))"
+            statusMessage = "Continual cycle: \(result.banditUpdatesApplied) bandit update(s), \(promoSummary)."
+        } catch {
+            dlErrorBanner = "Continual learning failed: \(error.localizedDescription)"
+        }
     }
 }

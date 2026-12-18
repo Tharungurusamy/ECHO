@@ -297,4 +297,69 @@ struct EchoAppLaptopActionTests {
         #expect(cont.routerPromoted == true)
         #expect(cont.newRouterVersion == "v1.0.1")
     }
+
+    @Test("BehaviourInspectorViewModel runs DL bench & continual learning with busy and error handling")
+    @MainActor
+    func behaviourInspectorDLControlsAndErrorState() async throws {
+        let benchPayload = try JSONDecoder().decode(
+            BridgeDLBenchResponse.self,
+            from: Data(
+                """
+                {
+                  "generated_at_iso": "2026-12-18T09:00:00Z",
+                  "fast_mode": true,
+                  "total_eval_seconds": 0.91,
+                  "all_gates_passed": true,
+                  "failed_gates": [],
+                  "behaviour": {"bundle_version": "v0.3.0", "val_top1_accuracy": 0.972, "golden_safety_violations": 0, "neural_ucb_updates": 300},
+                  "rag": {"bundle_version": "v1.0.0", "neural_recall_at_5": 0.9583, "neural_mrr": 0.809},
+                  "intent_router": {"bundle_version": "v1.0.0", "neural_intent_accuracy": 0.9371, "neural_latency_p95_ms": 0.28}
+                }
+                """.utf8
+            )
+        )
+        let contPayload = try JSONDecoder().decode(
+            BridgeDLContinualResponse.self,
+            from: Data(
+                """
+                {
+                  "bandit_updates_applied": 3,
+                  "bandit_checkpoint_path": "/tmp/neural_ucb_v0.3.0.pt",
+                  "router_replay_samples": 5,
+                  "router_promoted": true,
+                  "previous_router_version": "v1.0.0",
+                  "new_router_version": "v1.0.1",
+                  "rejected_reasons": []
+                }
+                """.utf8
+            )
+        )
+
+        let vm = BehaviourInspectorViewModel(
+            snapshotProvider: { BehaviourInspectorSnapshot() },
+            onFetchDLBench: { benchPayload },
+            onRunContinualLearning: { contPayload }
+        )
+
+        await vm.runDLBenchNow()
+        #expect(vm.isDLBenchRunning == false)
+        #expect(vm.dlErrorBanner == nil)
+        #expect(vm.dlBenchReport?.allGatesPassed == true)
+        #expect(vm.dlBenchReport?.behaviour["bundle_version"]?.stringValue == "v0.3.0")
+        #expect(vm.dlBenchReport?.behaviour["neural_ucb_updates"]?.intValue == 300)
+        #expect(vm.statusMessage?.contains("All DL gates passed") == true)
+
+        await vm.runContinualLearningNow()
+        #expect(vm.isContinualRunning == false)
+        #expect(vm.continualResult?.newRouterVersion == "v1.0.1")
+        #expect(vm.statusMessage?.contains("promoted router v1.0.1") == true)
+
+        let failingVM = BehaviourInspectorViewModel(
+            snapshotProvider: { BehaviourInspectorSnapshot() },
+            onFetchDLBench: { throw NSError(domain: "EchoDLTest", code: 503, userInfo: [NSLocalizedDescriptionKey: "offline"]) }
+        )
+        await failingVM.runDLBenchNow()
+        #expect(failingVM.dlBenchReport == nil)
+        #expect(failingVM.dlErrorBanner?.contains("DL Bench failed") == true)
+    }
 }

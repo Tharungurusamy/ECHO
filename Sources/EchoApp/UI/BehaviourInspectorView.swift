@@ -246,6 +246,68 @@ public struct BehaviourInspectorView: View {
                             .disabled(s.backendConnectionState == .starting)
                     }
                 }
+
+                // 9. Deep Learning Stack & Continual Control (DL-1..DL-4)
+                groupBox("Deep Learning Stack (DL-1–DL-4)") {
+                    if let bench = viewModel.dlBenchReport {
+                        keyValue(
+                            "Overall Gate",
+                            bench.allGatesPassed ? "PASSED (\(String(format: "%.2fs", bench.totalEvalSeconds)))" : "FAILED (\(bench.failedGates.joined(separator: ", ")))",
+                            highlight: !bench.allGatesPassed
+                        )
+                        let behVer = bench.behaviour["bundle_version"]?.stringValue ?? "--"
+                        let behAcc = bench.behaviour["val_top1_accuracy"]?.doubleValue.map { String(format: "%.1f%%", $0 * 100.0) } ?? "--"
+                        let behSafe = bench.behaviour["golden_safety_violations"]?.intValue ?? -1
+                        let ucbUpdates = bench.behaviour["neural_ucb_updates"]?.intValue ?? 0
+                        keyValue("DL-1 Behaviour", "\(behVer) • top1 \(behAcc) • violations \(behSafe) • UCB \(ucbUpdates)")
+
+                        if let rag = bench.rag {
+                            let ragVer = rag["bundle_version"]?.stringValue ?? "--"
+                            let rec5 = rag["neural_recall_at_5"]?.doubleValue.map { String(format: "%.1f%%", $0 * 100.0) } ?? "--"
+                            let mrr = rag["neural_mrr"]?.doubleValue.map { String(format: "%.3f", $0) } ?? "--"
+                            keyValue("DL-2 Neural RAG", "\(ragVer) • Recall@5 \(rec5) • MRR \(mrr)")
+                        }
+                        if let router = bench.intentRouter {
+                            let rVer = router["bundle_version"]?.stringValue ?? "--"
+                            let rAcc = router["neural_intent_accuracy"]?.doubleValue.map { String(format: "%.1f%%", $0 * 100.0) } ?? "--"
+                            let rP95 = router["neural_latency_p95_ms"]?.doubleValue.map { String(format: "%.3f ms", $0) } ?? "--"
+                            keyValue("DL-3 Intent Router", "\(rVer) • acc \(rAcc) • p95 \(rP95)")
+                        }
+                    } else {
+                        Text("Run offline bench to inspect DL-1, DL-2, and DL-3 model health, SHA-256, and latency.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let cont = viewModel.continualResult {
+                        Divider()
+                        keyValue("DL-4 Bandit Updates", "\(cont.banditUpdatesApplied)")
+                        keyValue("DL-4 Replay Samples", "\(cont.routerReplaySamples)")
+                        keyValue(
+                            "DL-4 Router Promotion",
+                            cont.routerPromoted
+                                ? "Promoted \(cont.previousRouterVersion ?? "--") -> \(cont.newRouterVersion ?? "--")"
+                                : "Kept \(cont.previousRouterVersion ?? "--")\(cont.rejectedReasons.isEmpty ? "" : " (\(cont.rejectedReasons.joined(separator: ", ")))")",
+                            highlight: !cont.rejectedReasons.isEmpty
+                        )
+                    }
+
+                    if let dlErr = viewModel.dlErrorBanner {
+                        Text(dlErr).font(.caption2).foregroundStyle(.orange)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button(viewModel.isDLBenchRunning ? "Running Bench…" : "Run DL Bench") {
+                            Task { await viewModel.runDLBenchNow() }
+                        }
+                        .disabled(viewModel.isDLBenchRunning || s.backendConnectionState != .healthy)
+
+                        Button(viewModel.isContinualRunning ? "Learning…" : "Learn from Feedback") {
+                            Task { await viewModel.runContinualLearningNow() }
+                        }
+                        .disabled(viewModel.isContinualRunning || s.backendConnectionState != .healthy)
+                    }
+                }
             }
             .padding(16)
         }

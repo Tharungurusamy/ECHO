@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-17`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + Complete Deep Learning Stack `DL-1`–`DL-4` (`ADR-073`–`ADR-082`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0` (`0.0783 ms`), `NeuralUCB`, Neural RAG `v1.0.0` (`Recall@5 = 95.8%`, `MRR = 0.809`), `NeuralIntentRouterNet v1.0.0` (`94.61%` val acc vs `23.5%` baseline, `100%` safety, `0.2687 ms` p95), and Continual Replay + Offline Bench (`all_gates_passed = true`), **`247/247` Swift tests across `59` suites in `26.608s` sequential `--no-parallel`**, `0` Swift warnings, **`129/129` `pytest` in `59.85s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Local Ollama Dual-Tier + Complete Deep Learning Stack `DL-1`–`DL-4` + `V2.1` DL Inspector UI (`ADR-073`–`ADR-083`)** — Keyless `qwen2.5:7b`/`14b`, `BehaviourSequenceNet v0.3.0`, `NeuralUCB`, Neural RAG `v1.0.0`, `NeuralIntentRouterNet v1.0.0`, Continual Replay + Offline Bench UI inside `"Behaviour Inspector…"`, **`248/248` Swift tests across `59` suites in `26.515s` sequential `--no-parallel`**, `0` Swift warnings, **`129/129` `pytest` in `59.85s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-18 — Post-v1.0 `V2.1`: Deep Learning Control Panel in `BehaviourInspector` (`ADR-083`)
+- **Goal:** Surface live `DL-1..DL-4` model metrics and gated continual learning controls directly inside `"Behaviour Inspector…"` (`ADR-083`).
+- **Files Modified:** `Sources/EchoBridge/BridgeDTOs.swift`, `Sources/EchoApp/UI/{BehaviourInspectorViewModel.swift,BehaviourInspectorView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-083`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`248/248` Swift tests in `59` suites (`26.515s`)**, `0` warnings, Ruff clean, **`129/129` `pytest` (`59.85s`)**, `Build complete (4.97s)`, **`CODESIGN_STRICT_OK`**); live `Echo.app` (`PID 8710`) verified healthy.
 
 ### 2026-12-17 — Post-v1.0 Stage `DL-4`: Continual Replay Learning & Unified Offline DL Bench (`ADR-082`)
 - **Goal:** Complete the 4-stage Deep Learning roadmap with a unified offline gate bench across `DL-1..DL-3` plus feedback/task-driven gated continual learning (`NeuralUCBBandit` updates + `>=80%`-anchor rehearsal fine-tuning with non-regression rollback guards) (`ADR-082`).

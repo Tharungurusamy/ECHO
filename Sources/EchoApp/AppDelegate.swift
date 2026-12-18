@@ -1628,7 +1628,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeBehaviourInspectorWindowController() -> BehaviourInspectorWindowController {
-        BehaviourInspectorWindowController(
+        let client = sidecarSupervisor.udsClient
+        return BehaviourInspectorWindowController(
             viewModelFactory: { [weak self] in
                 guard let self else {
                     fatalError("BehaviourInspectorWindowController outlived AppDelegate")
@@ -1660,6 +1661,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     onReconnectBackend: { [weak self] in
                         self?.sidecarSupervisor.resetCircuitBreakerAndRestart()
+                    },
+                    onFetchDLBench: {
+                        try await client.fetchDLBenchmark(fast: true)
+                    },
+                    onRunContinualLearning: {
+                        try await client.runContinualLearning(
+                            BridgeDLContinualRequest(fineTuneRouter: true, epochs: 2)
+                        )
                     }
                 )
             },
