@@ -2748,6 +2748,32 @@ def create_app(
                     )
                 ).model_dump(),
             )
+        except LLMProviderError as exc:
+            status_code = (
+                exc.status_code
+                if exc.status_code in {401, 403, 429, 502, 503, 504}
+                else 503
+            )
+            active_router = getattr(coordinator.planner, "router", None)
+            provider_label = (
+                active_router.active_provider.provider_kind.value
+                if active_router is not None
+                else "AI engine"
+            )
+            friendly_msg = (
+                f"AI engine ({provider_label}) is offline or unreachable right now. "
+                "Start Ollama or choose another engine in Settings."
+            )
+            return JSONResponse(
+                status_code=status_code,
+                content=ErrorEnvelope(
+                    error=ErrorDetail(
+                        code=exc.code,
+                        message=friendly_msg,
+                        request_id=request_id,
+                    )
+                ).model_dump(),
+            )
 
         if payload.wait_for_completion:
             expected_map = {

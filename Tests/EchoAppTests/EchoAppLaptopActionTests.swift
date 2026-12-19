@@ -31,6 +31,14 @@ struct EchoAppLaptopActionTests {
                 == "Explain Swift actors"
         )
         #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal("hey", forceActionMode: true)
+                == nil
+        )
+        #expect(
+            ChatPopoverViewModel.detectDesktopActionGoal("hello!", forceActionMode: true)
+                == nil
+        )
+        #expect(
             ChatPopoverViewModel.detectDesktopActionGoal("open whatsap", forceActionMode: false)
                 == "open whatsap"
         )

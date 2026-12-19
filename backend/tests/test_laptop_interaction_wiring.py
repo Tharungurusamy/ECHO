@@ -143,3 +143,31 @@ def test_planner_resolves_app_typo_directly_and_blocks_terminal(tmp_path: Path) 
     with pytest.raises(PlannerError, match="Cognitive router is unavailable") as exc_info:
         asyncio.run(planner.build_plan("open Terminal"))
     assert exc_info.value.code == "planner_unconfigured"
+
+
+def test_agent_run_returns_503_envelope_when_llm_provider_offline(tmp_path: Path) -> None:
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from echo_core.cognitive.router import ModelTierRouter
+    from echo_core.cognitive.types import ProviderKind
+    from echo_core.config import EchoCoreConfig
+    from echo_core.server.app import create_app
+
+    def offline_handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused (Ollama offline)")
+
+    router = ModelTierRouter(transport=httpx.MockTransport(offline_handler))
+    router.configure(provider=ProviderKind.OLLAMA_LOCAL)
+    cfg = EchoCoreConfig(data_dir=tmp_path / "agent_503_data")
+    app = create_app(cfg, cognitive_router=router)
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/agent/run",
+            json={"goal": "organize some custom workflow please", "wait_for_completion": True},
+        )
+        assert resp.status_code == 503
+        body = resp.json()
+        assert "ollama_local" in body["error"]["message"]
+        assert "Settings" in body["error"]["message"]

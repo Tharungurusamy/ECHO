@@ -707,6 +707,17 @@ public final class ChatPopoverViewModel {
             }
         }
         if forceActionMode {
+            let greetingNormalized = lower
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?;: "))
+            let plainGreetings = [
+                "hi", "hey", "hello", "hiya", "yo", "sup",
+                "hey echo", "hi echo", "hello echo",
+                "good morning", "good afternoon", "good evening",
+                "thanks", "thank you", "ok", "okay", "bye",
+            ]
+            if plainGreetings.contains(greetingNormalized) {
+                return nil
+            }
             return trimmed
         }
 

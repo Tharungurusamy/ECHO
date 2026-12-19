@@ -43,6 +43,11 @@
 
 ## 3. Living Change Record (Every Implemented Change & Check)
 
+### 2026-12-19 — Hotfix: Offline Engine `HTTP 503` Mapping & Action-Mode Greeting Routing
+- **Goal:** Prevent unhandled `HTTP 500` errors on `/v1/agent/run` when `ollama_local` is offline and route plain greetings (`"hey"`, `"hello"`, etc.) cleanly to chat even with `⚡ Action On` enabled.
+- **Files Modified:** `backend/echo_core/server/app.py`, `Sources/EchoApp/UI/ChatPopoverViewModel.swift`, `backend/tests/test_laptop_interaction_wiring.py`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/README.md`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`256/256` Swift tests in `59` suites (`30.186s`)**, `0` warnings, Ruff clean, **`142/142` `pytest` (`61.41s`)**, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built `dist/ECHO-macOS.dmg` (`5.0M`); live `dist/Echo.app` (`PID 23489`) + `Ollama` (`PID 23366`) verified `/v1/cognitive/health?verify_network=true` `status=ready`.
+
 ### 2026-12-19 — Post-v1.0 `V2.6`: Automatic Deep Learning Replay Scheduler & Model Improvement UI (`ADR-091`)
 - **Goal:** Harvest safe completed `V2.2B`–`V2.5` experiences without secrets, expose `/v1/dl/continual/history`, surface live replay queue & training history in `BehaviourInspector`, and run opt-in idle/cooldown-gated continual learning safely (`ADR-091`).
 - **Files Created:** `backend/tests/test_v2_6_continual_history_and_replay.py`.
