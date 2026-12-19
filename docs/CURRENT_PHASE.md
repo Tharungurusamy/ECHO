@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Post-v1.0 V2.5` **COMPLETED & VERIFIED** (`2026-12-18`, `ADR-090`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.5` Release**  
+> **Updated:** `Post-v1.0 V2.6` **COMPLETED & VERIFIED** (`2026-12-19`, `ADR-091`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.6` Release**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **Post-v1.0 `V2.5` Release Verified (`ADR-073`–`ADR-090`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace Editor/Preview/Console + Safe AI Edit, Launch at Login & `.dmg` |
-| **Last Completed Milestone** | `V2.5` — Sandboxed Embedded WebKit Preview & AI Active-File Editor (`COMPLETED`, `ADR-090`) |
-| **Next Milestone** | **All `V2.1`–`V2.5` Roadmap Stages Complete** *(Ready for user release or GitHub sync)* |
+| **Macro Phase** | **Post-v1.0 `V2.6` Release Verified (`ADR-073`–`ADR-091`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace Editor/Preview/Console + Safe AI Edit, Idle DL Replay + History UI, Launch at Login & `.dmg` |
+| **Last Completed Milestone** | `V2.6` — Automatic Deep Learning Replay Scheduler & Model Improvement UI (`COMPLETED`, `ADR-091`) |
+| **Next Milestone** | **All `V2.1`–`V2.6` Roadmap Stages Complete** *(Ready for user release or GitHub sync)* |
 
 ---
 
@@ -74,10 +74,10 @@
 
 ## Blockers
 
-- None. All `V2.1`–`V2.5` roadmap stages are complete and verified.
+- None. All `V2.1`–`V2.6` roadmap stages are complete and verified.
 
 ---
 
 ## Next Step
 
-All planned **`V2.1`–`V2.5`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests or GitHub push confirmation.
+All planned **`V2.1`–`V2.6`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests or GitHub push confirmation.

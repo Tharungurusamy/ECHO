@@ -4,6 +4,11 @@
 
 ---
 
+## Post-v1.0 V2.6 — Automatic Deep Learning Replay Scheduler & Model Improvement UI (`2026-12-19`)
+- **Added:** `backend/tests/test_v2_6_continual_history_and_replay.py` covering safe `V2.2B`–`V2.5` tool replay mapping, credential redaction gating, and `GET /v1/dl/continual/history`.
+- **Modified:** Extended `ContinualLearningCoordinator` + `get_history()` (`continual.py`, `learning/__init__.py`) and `SQLiteDatabase.list_recent_telemetry(category=...)` (`sqlite.py`); exposed `GET /v1/dl/continual/history` (`schemas.py`, `app.py`); added `isAutoContinualLearningEnabled` (`EchoSettings.swift`), `BridgeDLContinualHistoryResponse`/`fetchContinualHistory` (`BridgeDTOs.swift`, `UDSClient.swift`), idle/cooldown-gated auto-replay scheduler (`AppDelegate.swift`), and live replay queue + cycle history UI (`BehaviourInspectorViewModel.swift`, `BehaviourInspectorView.swift`, `SettingsView.swift`, `EchoAppLaptopActionTests.swift`) (`ADR-091`).
+- **Verified:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, `256/256` Swift tests in `59` suites `27.636s`, `0` Swift warnings, Ruff clean, `141/141` `pytest` `60.80s`, `CODESIGN_STRICT_OK`); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`5.0M`); live `dist/Echo.app` (`PID 20479`, sidecar `PID 20481`) answered `200` on `/v1/health` (`tools=13`) & `/v1/dl/continual/history` (`pending_router_replay_samples=9`, `ready_for_auto_cycle=true`).
+
 ## Post-v1.0 V2.5 — Sandboxed Embedded WebKit Preview & AI Active-File Editor (`2026-12-18`)
 - **Added:** `Sources/EchoApp/UI/WorkspaceWebPreviewView.swift` (`WKWebView` locked to local project directory via `WorkspaceWebPreviewPolicy`) and `backend/tests/test_v2_5_preview_and_ai_edit.py`.
 - **Modified:** Linked `WebKit` strictly on `EchoApp` (`Package.swift`); added `strip_outer_code_fences` + `propose_file_edit` (`project_builder.py`) and `_try_build_file_edit_plan` (`planner.py`); added `WorkspaceViewMode`, `WorkspaceWebPreviewPolicy`, `submitAIEditForSelectedFile`, `View / Edit / Play` toolbar, reload button, `selectWorkspaceFile` fix, and `860x600` frame parity (`ChatWorkspaceSupport.swift`, `ChatPopoverController.swift`, `ChatPopoverViewModel.swift`, `ChatPopoverView.swift`, `AppDelegate.swift`); added Swift test coverage (`EchoAppLaptopActionTests.swift`) (`ADR-090`).

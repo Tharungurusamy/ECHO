@@ -803,20 +803,38 @@ class SQLiteDatabase:
                 conn.execute("ROLLBACK;")
                 raise
 
-    def list_recent_telemetry(self, limit: int = 20) -> list[dict[str, Any]]:
+    def list_recent_telemetry(
+        self,
+        limit: int = 20,
+        *,
+        category: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Read recent telemetry records in descending order safely."""
         clamped = min(max(1, int(limit)), 500)
         with self.connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, trace_id, recorded_at, source, category,
-                       chosen_behaviour, priority_tier, payload_json, outcome
-                FROM telemetry
-                ORDER BY id DESC
-                LIMIT ?;
-                """,
-                (clamped,),
-            ).fetchall()
+            if category is not None:
+                rows = conn.execute(
+                    """
+                    SELECT id, trace_id, recorded_at, source, category,
+                           chosen_behaviour, priority_tier, payload_json, outcome
+                    FROM telemetry
+                    WHERE category = ?
+                    ORDER BY id DESC
+                    LIMIT ?;
+                    """,
+                    (category.strip(), clamped),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, trace_id, recorded_at, source, category,
+                           chosen_behaviour, priority_tier, payload_json, outcome
+                    FROM telemetry
+                    ORDER BY id DESC
+                    LIMIT ?;
+                    """,
+                    (clamped,),
+                ).fetchall()
         return [
             {
                 "id": int(row["id"]),

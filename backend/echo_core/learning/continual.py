@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import uuid
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 
 import torch
@@ -19,12 +20,17 @@ from echo_core.behaviour_nn.bundle import resolve_default_model_bundle_dir
 from echo_core.behaviour_nn.schema import FeatureSchema
 from echo_core.config import EchoCoreConfig
 from echo_core.learning.store import LearningAuditStore
+from echo_core.logging_utils import redact_secrets
 from echo_core.routing.bundle import (
     load_verified_router_bundle,
     resolve_default_router_bundle_dir,
     save_router_bundle,
 )
-from echo_core.routing.corpus import RouterUtteranceSample, build_intent_router_corpus
+from echo_core.routing.corpus import (
+    FILE_TYPE_LABELS,
+    RouterUtteranceSample,
+    build_intent_router_corpus,
+)
 from echo_core.routing.service import (
     NeuralRouterService,
     evaluate_router_vs_baseline,
@@ -48,6 +54,37 @@ class ContinualCycleResult(BaseModel):
     rejected_reasons: list[str] = Field(default_factory=list)
     before_metrics: dict[str, Any] = Field(default_factory=dict)
     after_metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class ContinualHistoryEntry(BaseModel):
+    """Compact summary row for one past continual learning cycle (`V2.6`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    trace_id: str
+    recorded_at: str
+    bandit_updates: int = 0
+    replay_samples: int = 0
+    router_promoted: bool = False
+    previous_version: str | None = None
+    new_version: str | None = None
+    rejected_reasons: list[str] = Field(default_factory=list)
+    outcome: str = "completed"
+
+
+class ContinualHistorySummary(BaseModel):
+    """Status snapshot & recent continual-training cycle ledger (`V2.6`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    active_router_version: str | None = None
+    pending_router_replay_samples: int = Field(ge=0)
+    pending_feedback_events: int = Field(ge=0)
+    last_cycle_at: str | None = None
+    cooldown_remaining_seconds: float = Field(ge=0.0)
+    ready_for_auto_cycle: bool = False
+    total_cycles: int = Field(ge=0)
+    history: list[ContinualHistoryEntry] = Field(default_factory=list)
 
 
 def _next_patch_version(version: str) -> str:
@@ -107,38 +144,120 @@ class ContinualLearningCoordinator:
         tool_to_intent = {
             "app.open": "app_open",
             "fs.search": "fs_search",
+            "fs.list_tree": "fs_search",
             "fs.read_excerpt": "fs_read_excerpt",
             "fs.organize": "fs_organize",
             "browser.open_url": "browser_open_url",
+            "rag.query": "rag_knowledge_query",
+            "web.wikipedia": "rag_knowledge_query",
+            "web.search": "rag_knowledge_query",
+            "web.fetch_page": "rag_knowledge_query",
+            "project.create": "general_chat",
+            "fs.write_file": "general_chat",
+            "code.run": "general_chat",
         }
+        allowed_file_types = set(FILE_TYPE_LABELS)
         for task in tasks:
             if task.status is not TaskStatus.COMPLETED or not task.steps:
                 continue
             goal = task.goal.strip()
-            if not goal or detect_safety_block_reason(goal) is not None:
+            if (
+                not goal
+                or redact_secrets(goal) != goal
+                or detect_safety_block_reason(goal) is not None
+            ):
                 continue
             first_tool = task.steps[0].tool_name
             intent = tool_to_intent.get(first_tool)
             if intent is None:
                 continue
             args = task.steps[0].tool_args or {}
-            root_raw = str(args.get("root") or args.get("source_path") or "").lower()
+            root_raw = str(
+                args.get("root")
+                or args.get("source_path")
+                or args.get("directory")
+                or args.get("path")
+                or ""
+            ).lower()
             root_hint = "none"
             for candidate in ("desktop", "downloads", "documents"):
                 if candidate in root_raw:
                     root_hint = candidate
                     break
-            pattern = str(args.get("pattern") or "none")
+            pattern = str(args.get("pattern") or "none").strip().lower()
+            file_type = pattern if pattern in allowed_file_types else "none"
             replay.append(
                 RouterUtteranceSample(
                     utterance=goal,
                     recent_context="",
                     intent=intent,
                     root_hint=root_hint,
-                    file_type=pattern if pattern.startswith("*.") or pattern == "*" else "none",
+                    file_type=file_type,
                 )
             )
         return replay
+
+    def get_history(
+        self,
+        *,
+        limit: int = 12,
+        cooldown_seconds: float = 21_600.0,
+        min_new_samples: int = 5,
+    ) -> ContinualHistorySummary:
+        """Return pending replay counts, cooldown readiness, and recent continual cycles."""
+        rows = self._db.list_recent_telemetry(
+            limit=max(1, min(int(limit), 50)),
+            category="dl.continual_cycle",
+        )
+        entries: list[ContinualHistoryEntry] = []
+        for row in rows:
+            payload = row.get("payload") or {}
+            entries.append(
+                ContinualHistoryEntry(
+                    trace_id=str(row.get("trace_id") or ""),
+                    recorded_at=str(row.get("recorded_at") or ""),
+                    bandit_updates=int(payload.get("bandit_updates") or 0),
+                    replay_samples=int(payload.get("replay_samples") or 0),
+                    router_promoted=bool(payload.get("router_promoted") or False),
+                    previous_version=payload.get("previous_version"),
+                    new_version=payload.get("new_version"),
+                    rejected_reasons=list(payload.get("rejected_reasons") or []),
+                    outcome=str(row.get("outcome") or "completed"),
+                )
+            )
+
+        last_cycle_at = entries[0].recorded_at if entries else None
+        remaining_cooldown = 0.0
+        if last_cycle_at:
+            try:
+                parsed = datetime.fromisoformat(last_cycle_at.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=UTC)
+                elapsed = max(0.0, (datetime.now(UTC) - parsed).total_seconds())
+                remaining_cooldown = max(0.0, float(cooldown_seconds) - elapsed)
+            except ValueError:
+                remaining_cooldown = 0.0
+
+        replay_samples = self._collect_router_replay_samples()
+        feedback_events = self._learning_store.list_events(
+            target_domain="behaviour",
+            include_reverted=False,
+            limit=64,
+        )
+        total_signals = len(replay_samples) + len(feedback_events)
+        router_dir = resolve_default_router_bundle_dir(self._config)
+        ready = (remaining_cooldown <= 0.0) and (total_signals >= max(1, int(min_new_samples)))
+
+        return ContinualHistorySummary(
+            active_router_version=router_dir.name if router_dir is not None else None,
+            pending_router_replay_samples=len(replay_samples),
+            pending_feedback_events=len(feedback_events),
+            last_cycle_at=last_cycle_at,
+            cooldown_remaining_seconds=round(remaining_cooldown, 1),
+            ready_for_auto_cycle=ready,
+            total_cycles=len(entries),
+            history=entries,
+        )
 
     def _adapt_bandit_from_feedback(self, *, max_events: int = 64) -> tuple[int, str | None]:
         bundle_dir = resolve_default_model_bundle_dir(self._config)
@@ -310,5 +429,7 @@ class ContinualLearningCoordinator:
 
 __all__ = [
     "ContinualCycleResult",
+    "ContinualHistoryEntry",
+    "ContinualHistorySummary",
     "ContinualLearningCoordinator",
 ]

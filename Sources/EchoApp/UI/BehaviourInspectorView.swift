@@ -292,6 +292,48 @@ public struct BehaviourInspectorView: View {
                         )
                     }
 
+                    Toggle(
+                        "Auto-Improve Models While Idle (DL-4)",
+                        isOn: Binding(
+                            get: { viewModel.isAutoContinualLearningEnabled },
+                            set: { viewModel.setAutoContinualLearningEnabled($0) }
+                        )
+                    )
+                    .help("Runs gated replay training automatically only while Mac is idle, non-typing, and outside live chats (6h cooldown).")
+
+                    if let hist = viewModel.continualHistory {
+                        Divider()
+                        keyValue("Active Intent Router", hist.activeRouterVersion ?? "--")
+                        keyValue(
+                            "Pending Replay Queue",
+                            "\(hist.pendingRouterReplaySamples) task(s) • \(hist.pendingFeedbackEvents) feedback signal(s)"
+                        )
+                        keyValue(
+                            "Auto-Replay Eligibility",
+                            hist.readyForAutoCycle
+                                ? "Ready"
+                                : (hist.cooldownRemainingSeconds > 0
+                                    ? "Cooldown (\(Int(hist.cooldownRemainingSeconds / 60))m left)"
+                                    : "Needs >= 5 new samples")
+                        )
+                        if !hist.history.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Recent Training Cycles (\(hist.totalCycles))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                ForEach(hist.history.prefix(4)) { entry in
+                                    let verText = entry.routerPromoted
+                                        ? "\(entry.previousVersion ?? "--") -> \(entry.newVersion ?? "--")"
+                                        : (entry.previousVersion ?? "unchanged")
+                                    keyValue(
+                                        String(entry.recordedAt.prefix(16)),
+                                        "\(entry.banditUpdates) UCB • \(entry.replaySamples) replay • \(verText)"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if let dlErr = viewModel.dlErrorBanner {
                         Text(dlErr).font(.caption2).foregroundStyle(.orange)
                     }
@@ -306,6 +348,11 @@ public struct BehaviourInspectorView: View {
                             Task { await viewModel.runContinualLearningNow() }
                         }
                         .disabled(viewModel.isContinualRunning || s.backendConnectionState != .healthy)
+
+                        Button(viewModel.isLoadingContinualHistory ? "Refreshing…" : "Refresh History") {
+                            Task { await viewModel.refreshContinualHistory() }
+                        }
+                        .disabled(viewModel.isLoadingContinualHistory || s.backendConnectionState != .healthy)
                     }
                 }
             }

@@ -757,6 +757,20 @@ public final class UDSClient: Sendable {
         )
     }
 
+    /// Fetches pending replay counts and continual-learning cycle history over UDS (`V2.6`).
+    public func fetchContinualHistory(
+        limit: Int = 12,
+        timeout: TimeInterval? = nil
+    ) async throws -> BridgeDLContinualHistoryResponse {
+        let clamped = max(1, min(limit, 50))
+        return try await sendJSON(
+            method: "GET",
+            path: "/v1/dl/continual/history?limit=\(clamped)",
+            body: Optional<BridgeShutdownRequest>.none,
+            timeout: timeout ?? 10.0
+        )
+    }
+
     /// Cancels an active or approval-waiting agent task cleanly over UDS (`PHASE-N N3`).
     public func cancelAgentTask(
         taskId: String,

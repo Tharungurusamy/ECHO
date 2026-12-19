@@ -190,6 +190,12 @@ public struct SettingsView: View {
                     set: { $0.isAdaptiveBanditScoringEnabled = $1 }
                 ))
 
+                Toggle("Auto-Improve Models While Idle (DL-4)", isOn: binding(
+                    get: { $0.isAutoContinualLearningEnabled },
+                    set: { $0.isAutoContinualLearningEnabled = $1 }
+                ))
+                .help("Automatically runs safe non-regression continual replay cycles during idle periods (6h cooldown).")
+
                 HStack {
                     Text(
                         viewModel.settings.isAdaptiveBanditScoringEnabled

@@ -902,4 +902,108 @@ struct EchoAppLaptopActionTests {
         vm.setWorkspaceViewMode(.preview)
         #expect(vm.workspaceViewMode == .view)
     }
+
+    @Test("V2.6 persists auto continual learning setting, decodes DL history, and updates inspector UI")
+    @MainActor
+    func continualHistoryDecodingAndAutoReplayToggle() async throws {
+        // 1. Legacy JSON without isAutoContinualLearningEnabled decodes safely to false.
+        let legacyJSON = """
+        {"llmProviderId":"ollama_local","llmFastModel":"qwen2.5:7b"}
+        """
+        let decodedSettings = try JSONDecoder().decode(EchoSettings.self, from: Data(legacyJSON.utf8))
+        #expect(decodedSettings.isAutoContinualLearningEnabled == false)
+
+        // 2. Decode BridgeDLContinualHistoryResponse cleanly.
+        let histJSON = """
+        {
+          "active_router_version": "v1.0.1",
+          "pending_router_replay_samples": 6,
+          "pending_feedback_events": 2,
+          "last_cycle_at": "2026-12-19T06:00:00Z",
+          "cooldown_remaining_seconds": 0.0,
+          "ready_for_auto_cycle": true,
+          "total_cycles": 1,
+          "history": [
+            {
+              "trace_id": "dl4_abc123",
+              "recorded_at": "2026-12-19T06:00:00Z",
+              "bandit_updates": 2,
+              "replay_samples": 6,
+              "router_promoted": true,
+              "previous_version": "v1.0.0",
+              "new_version": "v1.0.1",
+              "rejected_reasons": [],
+              "outcome": "promoted"
+            }
+          ]
+        }
+        """
+        let decodedHist = try JSONDecoder().decode(BridgeDLContinualHistoryResponse.self, from: Data(histJSON.utf8))
+        #expect(decodedHist.activeRouterVersion == "v1.0.1")
+        #expect(decodedHist.readyForAutoCycle == true)
+        #expect(decodedHist.history.count == 1)
+        #expect(decodedHist.history[0].routerPromoted == true)
+
+        final class ToggleState: @unchecked Sendable {
+            private let lock = NSLock()
+            var autoEnabled: Bool = false
+            var historyCalls: Int = 0
+
+            func setAuto(_ v: Bool) {
+                lock.lock()
+                autoEnabled = v
+                lock.unlock()
+            }
+
+            func isAuto() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return autoEnabled
+            }
+
+            func bumpHistory() {
+                lock.lock()
+                historyCalls += 1
+                lock.unlock()
+            }
+        }
+        let state = ToggleState()
+        let runPayload = try JSONDecoder().decode(
+            BridgeDLContinualResponse.self,
+            from: Data(
+                """
+                {
+                  "bandit_updates_applied": 2,
+                  "bandit_checkpoint_path": null,
+                  "router_replay_samples": 6,
+                  "router_promoted": true,
+                  "previous_router_version": "v1.0.0",
+                  "new_router_version": "v1.0.1",
+                  "rejected_reasons": []
+                }
+                """.utf8
+            )
+        )
+
+        let inspectorVM = BehaviourInspectorViewModel(
+            snapshotProvider: { BehaviourInspectorSnapshot() },
+            onRunContinualLearning: { runPayload },
+            onFetchContinualHistory: {
+                state.bumpHistory()
+                return decodedHist
+            },
+            isAutoContinualLearningProvider: { state.isAuto() },
+            onSetAutoContinualLearning: { state.setAuto($0) }
+        )
+
+        #expect(inspectorVM.isAutoContinualLearningEnabled == false)
+        inspectorVM.setAutoContinualLearningEnabled(true)
+        #expect(inspectorVM.isAutoContinualLearningEnabled == true)
+        #expect(state.isAuto() == true)
+
+        await inspectorVM.runContinualLearningNow()
+        #expect(inspectorVM.continualResult?.newRouterVersion == "v1.0.1")
+        #expect(inspectorVM.continualHistory?.totalCycles == 1)
+        #expect(state.historyCalls == 1)
+    }
 }

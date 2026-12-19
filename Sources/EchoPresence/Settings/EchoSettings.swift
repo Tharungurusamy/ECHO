@@ -80,6 +80,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
     public var isAdaptiveBanditScoringEnabled: Bool
     public var isBehaviourShadowModeEnabled: Bool
     public var isWebResearchEnabled: Bool
+    public var isAutoContinualLearningEnabled: Bool
 
     public init(
         isDesktopPresenceVisible: Bool = true,
@@ -111,7 +112,8 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         perceptionCustomDenylistBundleIDs: [String] = [],
         isAdaptiveBanditScoringEnabled: Bool = false,
         isBehaviourShadowModeEnabled: Bool = false,
-        isWebResearchEnabled: Bool = true
+        isWebResearchEnabled: Bool = true,
+        isAutoContinualLearningEnabled: Bool = false
     ) {
         self.isDesktopPresenceVisible = isDesktopPresenceVisible
         self.isAutonomousBehaviorEnabled = isAutonomousBehaviorEnabled
@@ -143,6 +145,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.isAdaptiveBanditScoringEnabled = isAdaptiveBanditScoringEnabled
         self.isBehaviourShadowModeEnabled = isBehaviourShadowModeEnabled
         self.isWebResearchEnabled = isWebResearchEnabled
+        self.isAutoContinualLearningEnabled = isAutoContinualLearningEnabled
     }
 
     private static func normalizeBundleIDList(_ rawIDs: [String]) -> [String] {
@@ -198,7 +201,8 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             perceptionCustomDenylistBundleIDs: perceptionCustomDenylistBundleIDs,
             isAdaptiveBanditScoringEnabled: isAdaptiveBanditScoringEnabled,
             isBehaviourShadowModeEnabled: isBehaviourShadowModeEnabled,
-            isWebResearchEnabled: isWebResearchEnabled
+            isWebResearchEnabled: isWebResearchEnabled,
+            isAutoContinualLearningEnabled: isAutoContinualLearningEnabled
         )
     }
 
@@ -264,7 +268,9 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             isBehaviourShadowModeEnabled: try container.decodeIfPresent(Bool.self, forKey: .isBehaviourShadowModeEnabled)
                 ?? defaults.isBehaviourShadowModeEnabled,
             isWebResearchEnabled: try container.decodeIfPresent(Bool.self, forKey: .isWebResearchEnabled)
-                ?? defaults.isWebResearchEnabled
+                ?? defaults.isWebResearchEnabled,
+            isAutoContinualLearningEnabled: try container.decodeIfPresent(Bool.self, forKey: .isAutoContinualLearningEnabled)
+                ?? defaults.isAutoContinualLearningEnabled
         )
     }
 
@@ -299,5 +305,6 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         case isAdaptiveBanditScoringEnabled
         case isBehaviourShadowModeEnabled
         case isWebResearchEnabled
+        case isAutoContinualLearningEnabled
     }
 }

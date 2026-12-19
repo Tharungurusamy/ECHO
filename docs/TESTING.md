@@ -136,17 +136,17 @@ Verified in Step 1 that Apple Command Line Tools (`Swift 6.3.3`, `Testing.framew
   - `open -g -n "dist/Echo.app"` bound `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock` and answered HTTP `200` `/v1/health` (`status=ok`, `python_version=3.12.16`, `sqlite journal=wal,migrations=[1, 2, 3, 4, 5, 6, 7, 8, 9]`, `behaviour_nn v0.1.0`, `agent_runtime tools=6`).
   - Clean `osascript -e 'tell application "Echo" to quit'` exited with **`ZERO_ORPHANS`** and **`LOGS_SECRET_FREE`**.
 
-### 3.5 Post-v1.0 Deep Learning & `V2.1`–`V2.5` Latest Verification (`2026-12-18`, `ADR-073`–`ADR-090`)
-- **Latest `./scripts/verify.sh` Gate (`V2.5`):**
+### 3.5 Post-v1.0 Deep Learning & `V2.1`–`V2.6` Latest Verification (`2026-12-19`, `ADR-073`–`ADR-091`)
+- **Latest `./scripts/verify.sh` Gate (`V2.6`):**
   - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/network leaks)
   - `swift build`: **`0`** Swift compiler warnings
-  - `swift test --no-parallel`: **`255/255` Swift tests across `59` suites passed in `26.930s`**
+  - `swift test --no-parallel`: **`256/256` Swift tests across `59` suites passed in `27.636s`**
   - `ruff check echo_core tests`: **`All checks passed!`**
-  - `pytest -q`: **`140/140` passed in `60.58s`** (`2` third-party warnings)
+  - `pytest -q`: **`141/141` passed in `60.80s`** (`2` third-party warnings)
   - `bundle-app.sh` + `codesign --verify --deep --strict`: `Build of product 'EchoApp' complete! (6.30s)`, **`CODESIGN_STRICT_OK`**
-- **Standalone `.dmg` & Live `dist/Echo.app` Verification (`PID 19254`, Sidecar `PID 19256`):**
-  - `./scripts/package-dmg.sh`: built and checksum-verified `dist/ECHO-macOS.dmg` (`4.9M` via `hdiutil verify`).
-  - Live runtime: `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock`, `/v1/health` `status=ok`, `behaviour_nn version=v0.3.0`, `intent_router version=v1.0.0`, `agent_runtime tools=13`.
+- **Standalone `.dmg` & Live `dist/Echo.app` Verification (`PID 20479`, Sidecar `PID 20481`):**
+  - `./scripts/package-dmg.sh`: built and checksum-verified `dist/ECHO-macOS.dmg` (`5.0M` via `hdiutil verify`).
+  - Live runtime: `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock`, `/v1/health` `status=ok` (`tools=13`), and `/v1/dl/continual/history` `200` (`pending_router_replay_samples=9`, `ready_for_auto_cycle=true`).
   - Complete chronological post-v1.0 test ledger is maintained in [`Documentation/TEST_HISTORY.md`](../Documentation/TEST_HISTORY.md).
 
 ---

@@ -141,6 +141,7 @@ from echo_core.server.schemas import (
     CognitiveConfigRequest,
     CognitiveHealthResponse,
     DLBenchResponse,
+    DLContinualHistoryResponse,
     DLContinualRunRequest,
     DLContinualRunResponse,
     ErrorDetail,
@@ -3007,6 +3008,16 @@ def create_app(
                 agent_planner.neural_router = reloaded
                 rag_query_router._neural_router = reloaded
         return DLContinualRunResponse(**result.model_dump())
+
+    @app.get("/v1/dl/continual/history", response_model=DLContinualHistoryResponse)
+    async def dl_continual_history_endpoint(
+        limit: int = 12,
+    ) -> DLContinualHistoryResponse:
+        summary = await asyncio.to_thread(
+            continual_coordinator.get_history,
+            limit=limit,
+        )
+        return DLContinualHistoryResponse(**summary.model_dump())
 
     @app.websocket("/v1/events")
     async def events_websocket(websocket: WebSocket) -> None:

@@ -205,13 +205,17 @@ public struct BehaviourInspectorSnapshot: Equatable, Sendable {
 public final class BehaviourInspectorViewModel {
     public typealias DLBenchHandler = @Sendable () async throws -> BridgeDLBenchResponse
     public typealias DLContinualHandler = @Sendable () async throws -> BridgeDLContinualResponse
+    public typealias DLContinualHistoryHandler = @Sendable () async throws -> BridgeDLContinualHistoryResponse
 
     public private(set) var snapshot: BehaviourInspectorSnapshot
     public var statusMessage: String?
     public private(set) var dlBenchReport: BridgeDLBenchResponse?
     public private(set) var continualResult: BridgeDLContinualResponse?
+    public private(set) var continualHistory: BridgeDLContinualHistoryResponse?
+    public private(set) var isAutoContinualLearningEnabled: Bool
     public private(set) var isDLBenchRunning: Bool = false
     public private(set) var isContinualRunning: Bool = false
+    public private(set) var isLoadingContinualHistory: Bool = false
     public private(set) var dlErrorBanner: String?
 
     private let snapshotProvider: () -> BehaviourInspectorSnapshot
@@ -223,6 +227,9 @@ public final class BehaviourInspectorViewModel {
     private let onReconnectBackend: () -> Void
     private let onFetchDLBench: DLBenchHandler?
     private let onRunContinualLearning: DLContinualHandler?
+    private let onFetchContinualHistory: DLContinualHistoryHandler?
+    private let onSetAutoContinualLearning: (Bool) -> Void
+    private let isAutoContinualLearningProvider: () -> Bool
 
     public init(
         snapshotProvider: @escaping () -> BehaviourInspectorSnapshot,
@@ -233,7 +240,10 @@ public final class BehaviourInspectorViewModel {
         onReloadConfig: @escaping () -> BehaviourConfigLoadResult = { BehaviourConfigLoader.loadDefault() },
         onReconnectBackend: @escaping () -> Void = {},
         onFetchDLBench: DLBenchHandler? = nil,
-        onRunContinualLearning: DLContinualHandler? = nil
+        onRunContinualLearning: DLContinualHandler? = nil,
+        onFetchContinualHistory: DLContinualHistoryHandler? = nil,
+        isAutoContinualLearningProvider: @escaping () -> Bool = { false },
+        onSetAutoContinualLearning: @escaping (Bool) -> Void = { _ in }
     ) {
         self.snapshotProvider = snapshotProvider
         self.onSetQuietMode = onSetQuietMode
@@ -244,11 +254,16 @@ public final class BehaviourInspectorViewModel {
         self.onReconnectBackend = onReconnectBackend
         self.onFetchDLBench = onFetchDLBench
         self.onRunContinualLearning = onRunContinualLearning
+        self.onFetchContinualHistory = onFetchContinualHistory
+        self.isAutoContinualLearningProvider = isAutoContinualLearningProvider
+        self.onSetAutoContinualLearning = onSetAutoContinualLearning
+        self.isAutoContinualLearningEnabled = isAutoContinualLearningProvider()
         self.snapshot = snapshotProvider()
     }
 
     public func refresh() {
         snapshot = snapshotProvider()
+        isAutoContinualLearningEnabled = isAutoContinualLearningProvider()
     }
 
     public func setQuietModeEnabled(_ enabled: Bool) {
@@ -330,8 +345,34 @@ public final class BehaviourInspectorViewModel {
                 ? "promoted router \(result.newRouterVersion ?? "updated")"
                 : "router unchanged (\(result.rejectedReasons.isEmpty ? "no new replay or skipped" : result.rejectedReasons.joined(separator: ", ")))"
             statusMessage = "Continual cycle: \(result.banditUpdatesApplied) bandit update(s), \(promoSummary)."
+            await refreshContinualHistory()
         } catch {
             dlErrorBanner = "Continual learning failed: \(error.localizedDescription)"
         }
+    }
+
+    /// Loads pending replay counts and recent continual-training cycles over UDS (`V2.6`).
+    public func refreshContinualHistory() async {
+        guard !isLoadingContinualHistory,
+              let handler = onFetchContinualHistory else {
+            return
+        }
+        isLoadingContinualHistory = true
+        defer { isLoadingContinualHistory = false }
+        do {
+            continualHistory = try await handler()
+            refresh()
+        } catch {
+            dlErrorBanner = "Continual history failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Toggles opt-in idle-only continual model replay (`V2.6`).
+    public func setAutoContinualLearningEnabled(_ enabled: Bool) {
+        onSetAutoContinualLearning(enabled)
+        isAutoContinualLearningEnabled = enabled
+        statusMessage = enabled
+            ? "Auto-improve while idle enabled (6h cooldown, >=5 replay samples)."
+            : "Auto-improve while idle disabled."
     }
 }

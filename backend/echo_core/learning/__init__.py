@@ -2,6 +2,8 @@
 
 from echo_core.learning.continual import (
     ContinualCycleResult,
+    ContinualHistoryEntry,
+    ContinualHistorySummary,
     ContinualLearningCoordinator,
 )
 from echo_core.learning.interpreter import (
@@ -45,6 +47,8 @@ __all__ = [
     "VALID_TARGET_DOMAINS",
     "ClassifierMethod",
     "ContinualCycleResult",
+    "ContinualHistoryEntry",
+    "ContinualHistorySummary",
     "ContinualLearningCoordinator",
     "DesktopFeedbackInput",
     "FeedbackEvent",

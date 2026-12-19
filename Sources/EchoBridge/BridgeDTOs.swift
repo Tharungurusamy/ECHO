@@ -2653,3 +2653,51 @@ public struct BridgeDLContinualResponse: Codable, Equatable, Sendable {
         case rejectedReasons = "rejected_reasons"
     }
 }
+
+public struct BridgeDLContinualHistoryEntry: Codable, Equatable, Identifiable, Sendable {
+    public let traceId: String
+    public let recordedAt: String
+    public let banditUpdates: Int
+    public let replaySamples: Int
+    public let routerPromoted: Bool
+    public let previousVersion: String?
+    public let newVersion: String?
+    public let rejectedReasons: [String]
+    public let outcome: String
+
+    public var id: String { traceId.isEmpty ? recordedAt : traceId }
+
+    enum CodingKeys: String, CodingKey {
+        case traceId = "trace_id"
+        case recordedAt = "recorded_at"
+        case banditUpdates = "bandit_updates"
+        case replaySamples = "replay_samples"
+        case routerPromoted = "router_promoted"
+        case previousVersion = "previous_version"
+        case newVersion = "new_version"
+        case rejectedReasons = "rejected_reasons"
+        case outcome
+    }
+}
+
+public struct BridgeDLContinualHistoryResponse: Codable, Equatable, Sendable {
+    public let activeRouterVersion: String?
+    public let pendingRouterReplaySamples: Int
+    public let pendingFeedbackEvents: Int
+    public let lastCycleAt: String?
+    public let cooldownRemainingSeconds: Double
+    public let readyForAutoCycle: Bool
+    public let totalCycles: Int
+    public let history: [BridgeDLContinualHistoryEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case activeRouterVersion = "active_router_version"
+        case pendingRouterReplaySamples = "pending_router_replay_samples"
+        case pendingFeedbackEvents = "pending_feedback_events"
+        case lastCycleAt = "last_cycle_at"
+        case cooldownRemainingSeconds = "cooldown_remaining_seconds"
+        case readyForAutoCycle = "ready_for_auto_cycle"
+        case totalCycles = "total_cycles"
+        case history
+    }
+}

@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-18`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.5` Release (`ADR-073`–`ADR-090`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`), Interactive VS-Code-style Expandable Workspace (`860x600` Folder Explorer + Inline Editor + Embedded `WKWebView` Game/HTML Preview + `"Ask ECHO to edit…"` + Sandboxed `code.run` Console, `tools=13`), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`4.9M`), **`255/255` Swift tests across `59` suites in `26.930s` sequential `--no-parallel`**, `0` Swift warnings, **`140/140` `pytest` in `60.58s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-19`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.6` Release (`ADR-073`–`ADR-091`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`), Interactive VS-Code-style Expandable Workspace (`860x600` Folder Explorer + Inline Editor + Embedded `WKWebView` Game/HTML Preview + `"Ask ECHO to edit…"` + Sandboxed `code.run` Console, `tools=13`), Opt-in Idle DL Replay Scheduler + History UI (`/v1/dl/continual/history`), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`5.0M`), **`256/256` Swift tests across `59` suites in `27.636s` sequential `--no-parallel`**, `0` Swift warnings, **`141/141` `pytest` in `60.80s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-19 — Post-v1.0 `V2.6`: Automatic Deep Learning Replay Scheduler & Model Improvement UI (`ADR-091`)
+- **Goal:** Harvest safe completed `V2.2B`–`V2.5` experiences without secrets, expose `/v1/dl/continual/history`, surface live replay queue & training history in `BehaviourInspector`, and run opt-in idle/cooldown-gated continual learning safely (`ADR-091`).
+- **Files Created:** `backend/tests/test_v2_6_continual_history_and_replay.py`.
+- **Files Modified:** `backend/echo_core/learning/{__init__.py,continual.py}`, `backend/echo_core/storage/sqlite.py`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/UI/{BehaviourInspectorViewModel.swift,BehaviourInspectorView.swift,SettingsView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `Documentation/*`, `docs/*` + `ADR-091`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`256/256` Swift tests in `59` suites (`27.636s`)**, `0` Swift warnings, Ruff clean, **`141/141` `pytest` (`60.80s`)**, `Build of product 'EchoApp' complete! (6.30s)`, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`5.0M`); live `dist/Echo.app` (`PID 20479`, sidecar `PID 20481`) answered `200` on `/v1/health` (`tools=13`) & `/v1/dl/continual/history` (`pending_router_replay_samples=9`, `ready_for_auto_cycle=true`).
 
 ### 2026-12-18 — Post-v1.0 `V2.5`: Sandboxed Embedded WebKit Preview & AI Active-File Editor (`ADR-090`)
 - **Goal:** Play generated HTML5 games/web apps inside ECHO's Workspace card via sandboxed local `WKWebView` (`Play`) and request targeted AI edits on any open Workspace file behind `ApprovalSheet` (`ADR-090`).

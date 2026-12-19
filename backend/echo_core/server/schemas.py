@@ -1108,3 +1108,34 @@ class DLBenchResponse(BaseModel):
     rag: dict[str, Any] | None = None
     intent_router: dict[str, Any] | None = None
 
+
+class DLContinualHistoryEntryResponse(BaseModel):
+    """Single historical continual-learning cycle summary (`V2.6`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    trace_id: str
+    recorded_at: str
+    bandit_updates: int = 0
+    replay_samples: int = 0
+    router_promoted: bool = False
+    previous_version: str | None = None
+    new_version: str | None = None
+    rejected_reasons: list[str] = Field(default_factory=list)
+    outcome: str = "completed"
+
+
+class DLContinualHistoryResponse(BaseModel):
+    """Replay queue & cycle ledger returned by `GET /v1/dl/continual/history` (`V2.6`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    active_router_version: str | None = None
+    pending_router_replay_samples: int = 0
+    pending_feedback_events: int = 0
+    last_cycle_at: str | None = None
+    cooldown_remaining_seconds: float = 0.0
+    ready_for_auto_cycle: bool = False
+    total_cycles: int = 0
+    history: list[DLContinualHistoryEntryResponse] = Field(default_factory=list)
+

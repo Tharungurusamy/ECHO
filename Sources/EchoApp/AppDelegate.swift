@@ -79,6 +79,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isSyncingPersonalityFromSidecar = false
     private var isRunningMaintenance = false
     private var isHotkeyRegistered = false
+    private var isAutoContinualCycleInFlight = false
 
     public init(
         configuration: AppConfiguration = .from(),
@@ -1693,6 +1694,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         try await client.runContinualLearning(
                             BridgeDLContinualRequest(fineTuneRouter: true, epochs: 2)
                         )
+                    },
+                    onFetchContinualHistory: {
+                        try await client.fetchContinualHistory(limit: 12)
+                    },
+                    isAutoContinualLearningProvider: { [weak self] in
+                        self?.settingsStore.settings.isAutoContinualLearningEnabled ?? false
+                    },
+                    onSetAutoContinualLearning: { [weak self] enabled in
+                        self?.settingsStore.update { $0.isAutoContinualLearningEnabled = enabled }
                     }
                 )
             },
@@ -2116,10 +2126,52 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 _ = try? self?.runMaintenanceNow()
+                _ = await self?.triggerAutoContinualLearningIfEligible()
             }
         }
         timer.tolerance = min(interval * 0.2, 60.0)
         maintenanceTimer = timer
+    }
+
+    /// Runs an idle/cooldown-gated DL-4 continual replay cycle when enabled in Settings (`V2.6`).
+    @discardableResult
+    public func triggerAutoContinualLearningIfEligible(
+        historyFetcher: (@Sendable () async throws -> BridgeDLContinualHistoryResponse)? = nil,
+        cycleRunner: (@Sendable () async throws -> BridgeDLContinualResponse)? = nil
+    ) async -> Bool {
+        guard settingsStore.settings.isAutoContinualLearningEnabled,
+              sidecarSupervisor.connectionState == .healthy,
+              !isAutoContinualCycleInFlight,
+              chatPopoverController.activeViewModel?.isSending != true else {
+            return false
+        }
+        let activity = activityMonitor.currentState
+        guard activity == .idle || activity == .away else {
+            return false
+        }
+        isAutoContinualCycleInFlight = true
+        defer { isAutoContinualCycleInFlight = false }
+        let client = sidecarSupervisor.udsClient
+        do {
+            let history = if let historyFetcher {
+                try await historyFetcher()
+            } else {
+                try await client.fetchContinualHistory(limit: 5)
+            }
+            guard history.readyForAutoCycle else {
+                return false
+            }
+            _ = if let cycleRunner {
+                try await cycleRunner()
+            } else {
+                try await client.runContinualLearning(
+                    BridgeDLContinualRequest(fineTuneRouter: true, epochs: 2)
+                )
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func invalidateMaintenanceTimer() {
