@@ -81,6 +81,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isHotkeyRegistered = false
     private var isAutoContinualCycleInFlight = false
     private var activeChatToneTalkIntensity: CGFloat?
+    private var activeChatToneTTSConfig: TTSConfiguration?
 
     public init(
         configuration: AppConfiguration = .from(),
@@ -567,6 +568,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             ? .accessory
             : configuration.activationPolicy
         applyActivationPolicy(desiredPolicy, on: NSApp)
+        if !settings.isEmotionAwarenessEnabled || !settings.isVoiceEnabled || settings.isVoiceMuted {
+            activeChatToneTTSConfig = nil
+        }
         speechPlaybackCoordinator.updateConfiguration(effectiveTTSConfiguration(from: settings))
         if !settings.isVoiceEnabled || settings.isVoiceMuted {
             speechPlaybackCoordinator.interruptImmediately()
@@ -1086,12 +1090,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return base
     }
 
-    /// Applies subtle, bounded chat-session talk calibration from non-PII GoEmotions metadata without touching idle loops.
+    /// Applies subtle, bounded chat-session talk & TTS prosody calibration from GoEmotions metadata without touching idle loops.
     public func handleChatEmotionTone(_ tone: BridgeEmotionToneMetadata) {
         activeChatToneTalkIntensity = Self.calibratedTalkIntensity(
             baseIntensity: nil,
             for: tone.primaryEmotion
         )
+        let currentSettings = settingsStore.settings
+        guard currentSettings.isEmotionAwarenessEnabled else {
+            return
+        }
+        let baselineTTS = effectiveTTSConfiguration(from: currentSettings)
+        let calibratedTTS = TTSConfiguration.calibrated(
+            from: baselineTTS,
+            emotion: tone.primaryEmotion,
+            sessionTrend: tone.sessionTrend
+        )
+        activeChatToneTTSConfig = calibratedTTS
+        speechPlaybackCoordinator.updateConfiguration(calibratedTTS)
     }
 
     /// Synchronizes `EchoBehaviorController` expressive sessions to the active chat popover phase.
@@ -1099,9 +1115,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         switch phase {
         case .idle:
             activeChatToneTalkIntensity = nil
+            if activeChatToneTTSConfig != nil {
+                activeChatToneTTSConfig = nil
+                speechPlaybackCoordinator.updateConfiguration(
+                    effectiveTTSConfiguration(from: settingsStore.settings)
+                )
+            }
             _ = behaviorController.endExpressiveSession(immediate: false)
         case .listening:
             activeChatToneTalkIntensity = nil
+            if activeChatToneTTSConfig != nil {
+                activeChatToneTTSConfig = nil
+                speechPlaybackCoordinator.updateConfiguration(
+                    effectiveTTSConfiguration(from: settingsStore.settings)
+                )
+            }
             let animState = renderer.scene?.animationCoordinator.state
             if animState != .animating(.interactionTapReact) {
                 _ = behaviorController.beginListening(allowDuringHover: true)

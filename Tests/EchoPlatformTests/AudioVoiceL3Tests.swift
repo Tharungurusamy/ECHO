@@ -44,4 +44,32 @@ struct AudioVoiceL3Tests {
         try await Task.sleep(for: .milliseconds(40))
         #expect(mockTTS.spokenSentences == ["Sentence one."])
     }
+
+    @Test("TTSConfiguration calibrates bounded rate & pitch prosody from GoEmotions tone and mood trend")
+    func ttsProsodyCalibrationFromEmotionTone() {
+        let base = TTSConfiguration(voiceIdentifier: "com.apple.voice.compact.en-US.Samantha", rate: 0.50, pitchMultiplier: 1.0, volume: 0.9)
+
+        let gentle = TTSConfiguration.calibrated(from: base, emotion: "sadness")
+        #expect(gentle.rate < base.rate)
+        #expect(gentle.pitchMultiplier < base.pitchMultiplier)
+        #expect(gentle.voiceIdentifier == base.voiceIdentifier)
+        #expect(gentle.volume == base.volume)
+
+        let calmedTension = TTSConfiguration.calibrated(from: base, emotion: "neutral", sessionTrend: "escalating_tension")
+        #expect(calmedTension.rate < base.rate)
+        #expect(calmedTension.pitchMultiplier < base.pitchMultiplier)
+
+        let upbeat = TTSConfiguration.calibrated(from: base, emotion: "gratitude", sessionTrend: "improving")
+        #expect(upbeat.rate > base.rate)
+        #expect(upbeat.pitchMultiplier > base.pitchMultiplier)
+
+        let mutedBase = TTSConfiguration(rate: 0.75, pitchMultiplier: 2.0, volume: 0.0)
+        let clampedUpbeat = TTSConfiguration.calibrated(from: mutedBase, emotion: "joy")
+        #expect(clampedUpbeat.rate == 0.75)
+        #expect(clampedUpbeat.pitchMultiplier == 2.0)
+        #expect(clampedUpbeat.volume == 0.0)
+
+        let neutral = TTSConfiguration.calibrated(from: base, emotion: "neutral")
+        #expect(neutral == base)
+    }
 }

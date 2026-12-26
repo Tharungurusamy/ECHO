@@ -22,6 +22,56 @@ public struct TTSConfiguration: Equatable, Sendable {
         self.volume = volume.isFinite ? min(max(volume, 0.0), 1.0) : 1.0
         self.bargeInRmsFloor = bargeInRmsFloor.isFinite ? min(max(bargeInRmsFloor, 0.02), 0.5) : 0.06
     }
+
+    /// Returns a subtle, bounded prosody variant calibrated from GoEmotions tone & session mood trend (`PHASE-EQ EQ6`).
+    public static func calibrated(
+        from base: TTSConfiguration,
+        emotion: String?,
+        sessionTrend: String? = nil
+    ) -> TTSConfiguration {
+        let normalizedEmotion = emotion?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let normalizedTrend = sessionTrend?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+
+        let gentleEmotions: Set<String> = [
+            "sadness", "grief", "disappointment", "fear", "nervousness", "remorse", "embarrassment",
+        ]
+        let tensionEmotions: Set<String> = [
+            "anger", "annoyance", "disapproval", "disgust",
+        ]
+        let upbeatEmotions: Set<String> = [
+            "joy", "excitement", "gratitude", "admiration", "amusement", "love", "pride", "optimism",
+        ]
+        let curiousEmotions: Set<String> = [
+            "curiosity", "confusion", "realization", "surprise", "desire",
+        ]
+
+        var rateDelta: Float = 0.0
+        var pitchDelta: Float = 0.0
+
+        if gentleEmotions.contains(normalizedEmotion) || normalizedTrend == "sustained_distressed" {
+            rateDelta = -0.04
+            pitchDelta = -0.05
+        } else if tensionEmotions.contains(normalizedEmotion) || normalizedTrend == "escalating_tension" {
+            rateDelta = -0.02
+            pitchDelta = -0.02
+        } else if upbeatEmotions.contains(normalizedEmotion) || normalizedTrend == "improving" {
+            rateDelta = 0.03
+            pitchDelta = 0.06
+        } else if curiousEmotions.contains(normalizedEmotion) {
+            rateDelta = 0.0
+            pitchDelta = 0.03
+        } else {
+            return base
+        }
+
+        return TTSConfiguration(
+            voiceIdentifier: base.voiceIdentifier,
+            rate: base.rate + rateDelta,
+            pitchMultiplier: base.pitchMultiplier + pitchDelta,
+            volume: base.volume,
+            bargeInRmsFloor: base.bargeInRmsFloor
+        )
+    }
 }
 
 /// Errors emitted by `TTSProvider` adapters (`EchoPlatform`).
@@ -412,6 +462,13 @@ public final class SpeechPlaybackCoordinator: @unchecked Sendable {
         let localActive = _isActive
         lock.unlock()
         return localActive || provider.isSpeaking
+    }
+
+    public var currentConfiguration: TTSConfiguration {
+        lock.lock()
+        let config = configuration
+        lock.unlock()
+        return config
     }
 
     public func updateConfiguration(_ newConfiguration: TTSConfiguration) {

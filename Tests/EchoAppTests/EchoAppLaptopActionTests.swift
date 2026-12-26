@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import EchoApp
@@ -1155,5 +1156,72 @@ struct EchoAppLaptopActionTests {
         #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.50, for: "joy") >= 0.68)
         #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.45, for: "curiosity") >= 0.56)
         #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.52, for: nil) == 0.52)
+    }
+
+    @Test("EQ6 handleChatEmotionTone modulates SpeechPlaybackCoordinator prosody and resets cleanly on idle")
+    @MainActor
+    func eq6AppDelegateTTSProsodyModulationAndReset() throws {
+        let suite = "com.echo.tests.eq6.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        var initial = EchoSettings.default
+        initial.isVoiceEnabled = true
+        initial.isVoiceMuted = false
+        initial.isEmotionAwarenessEnabled = true
+        let settingsStore = SettingsStore(userDefaults: defaults, defaultSettings: initial)
+        _ = settingsStore.apply(initial)
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("echo-eq6-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let delegate = AppDelegate(
+            configuration: AppConfiguration(appName: "ECHO", activationPolicy: .prohibited),
+            contextMonitor: EchoContextMonitor(configuration: ContextConfiguration(isMonitoringEnabled: false)),
+            activityMonitor: EchoActivityMonitor(configuration: ActivityConfiguration(isActivityMonitoringEnabled: false)),
+            settingsStore: settingsStore,
+            keychainStore: InMemoryKeychainStore(),
+            settingsActivationHandler: { _ in },
+            installPopoverEventMonitors: false,
+            activationPolicyApplier: { _ in },
+            quitHandler: {},
+            memoryStorageURL: tempDir.appendingPathComponent("echo_memory.sqlite3"),
+            startsSidecarOnLaunch: false,
+            ttsProvider: MockTTSProvider(),
+            enableVoiceOutput: false
+        )
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification, object: nil))
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: nil))
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification, object: nil))
+        }
+
+        let baseline = delegate.speechPlaybackCoordinator.currentConfiguration
+
+        delegate.handleChatEmotionTone(
+            BridgeEmotionToneMetadata(
+                primaryEmotion: "sadness",
+                detectedEmotions: [BridgeDetectedEmotion(emotion: "sadness", probability: 0.89)],
+                sessionTrend: "sustained_distressed"
+            )
+        )
+        let gentleConfig = delegate.speechPlaybackCoordinator.currentConfiguration
+        #expect(gentleConfig.rate < baseline.rate)
+        #expect(gentleConfig.pitchMultiplier < baseline.pitchMultiplier)
+
+        delegate.handleChatEmotionTone(
+            BridgeEmotionToneMetadata(
+                primaryEmotion: "gratitude",
+                detectedEmotions: [BridgeDetectedEmotion(emotion: "gratitude", probability: 0.94)],
+                sessionTrend: "improving"
+            )
+        )
+        let warmConfig = delegate.speechPlaybackCoordinator.currentConfiguration
+        #expect(warmConfig.rate > baseline.rate)
+        #expect(warmConfig.pitchMultiplier > baseline.pitchMultiplier)
+
+        delegate.syncBehaviorToChatPhase(.idle, talkIntensity: nil)
+        #expect(delegate.speechPlaybackCoordinator.currentConfiguration == baseline)
     }
 }

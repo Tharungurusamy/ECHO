@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-26`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ5` (`ADR-073`–`ADR-094`)** — Isolated `v1` vs `v2` non-regression benchmark gate (`v1` retained active), in-RAM `SessionMoodTracker` continuity (`session_trend` + `/v1/memory/short-term/clear` reset), Chat trend badge, and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`258/258` Swift tests across `59` suites in `26.679s` sequential `--no-parallel`**, `0` Swift warnings, **`148/148` `pytest` in `62.86s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-26`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ6` (`ADR-073`–`ADR-095`)** — Bounded `TTSConfiguration.calibrated(from:emotion:sessionTrend:)` prosody modulation wired into `SpeechPlaybackCoordinator` & `AppDelegate` with clean idle/mute reset and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`260/260` Swift tests across `59` suites in `27.148s` sequential `--no-parallel`**, `0` Swift warnings, **`148/148` `pytest` in `63.02s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,11 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-26 — `Phase EQ6`: Voice TTS Prosody Modulation from EQ Tone (`ADR-095`)
+- **Goal:** Modulate spoken TTS rate and pitch subtly and deterministically from detected GoEmotions tone and session mood trend without altering `EchoBehaviour`, mute guarantees, or idle loops.
+- **Files Modified:** `Sources/EchoPlatform/Voice/TTSProvider.swift`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoPlatformTests/AudioVoiceL3Tests.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/{README.md,CURRENT_PHASE.md,ARCHITECTURAL_DECISIONS.md,TESTING.md,CHANGELOG.md}`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`260/260` Swift tests in `59` suites (`27.148s`)**, `0` Swift warnings, Ruff `All checks passed!`, **`148/148` `pytest` (`63.02s`)**, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`5.0M`).
 
 ### 2026-12-26 — `Phase EQ5`: Conversation Mood Continuity & GoEmotions Rare-Class Tuning (`ADR-094`)
 - **Goal:** Benchmark an isolated `v2` GoEmotions classifier (`max_len=96`, cosine schedule, `max_pos_weight=8`) against `v1` behind a non-regression promotion gate, add in-RAM per-session emotional trajectory continuity (`SessionMoodTracker`), and surface concise session mood trend labels in Chat UI without altering `EchoBehaviour`, `A13`, or idle loops.
