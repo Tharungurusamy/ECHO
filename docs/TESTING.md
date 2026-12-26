@@ -195,6 +195,17 @@ Verified in Step 1 that Apple Command Line Tools (`Swift 6.3.3`, `Testing.framew
 - **DMG Packaging (`./scripts/package-dmg.sh`):**
   - `hdiutil verify`: checksum of `dist/ECHO-macOS.dmg` (`5.0M`) is **`VALID`**.
 
+### 3.10 `V2.7` Verification (`2026-12-26`, `ADR-096`)
+- **`./scripts/verify.sh` Gate (`V2.7`):**
+  - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/`/v1/cognitive` leaks)
+  - `swift build`: **`0`** Swift compiler warnings (`SWIFT_WARNINGS: 0`, `Build complete! (6.56s)`)
+  - `swift test --no-parallel`: **`261/261` Swift tests across `59` suites passed in `26.786s`** (`+1` `v27ApprovalDiffPreviewMultiFileEditAndSkills` in `EchoAppLaptopActionTests`)
+  - `ruff check backend/echo_core backend/tests`: **`All checks passed!`**
+  - `pytest -q backend/tests`: **`151/151` passed in `62.67s`** (`+3` tests in `test_v2_7_skills_and_workspace_diff.py` covering auto-learned skill replay/outcome tracking, secret exclusion, multi-file diff preview + `code.run` verify, and traversal rejection)
+  - `bundle-app.sh` + `codesign --verify --deep --strict`: **`CODESIGN_STRICT_OK`**
+- **DMG Packaging (`./scripts/package-dmg.sh`):**
+  - `hdiutil verify`: checksum of `dist/ECHO-macOS.dmg` (`5.0M`) is **`VALID`**.
+
 ---
 
 ## 4. Known Testing Limitations & Mitigations

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from echo_core.agents.planner import PlannedStep, Planner, TaskPlan
@@ -20,6 +21,7 @@ from echo_core.memory.procedural import ProceduralMemory
 from echo_core.memory.types import ProceduralMemoryRecord
 from echo_core.security.approval import ApprovalDecisionError
 from echo_core.security.gate import GuardedToolExecutor
+from echo_core.tools.project_builder import compute_unified_diff_preview
 from echo_core.tools.types import RiskTier
 
 StatusEventCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
@@ -305,6 +307,24 @@ class ExecutionEngine:
         self._approval_waiters[approval_req.request_id] = waiter
         self._approval_request_by_task[task_id] = approval_req.request_id
 
+        summary_payload = dict(approval_req.arguments_summary)
+        if (
+            validated.spec.name == "fs.write_file"
+            and bool(tool_args.get("overwrite"))
+            and preflight.authorized_paths
+        ):
+            target_path = Path(preflight.authorized_paths[0])
+            if target_path.is_file():
+                with suppress(OSError, UnicodeDecodeError):
+                    existing_text = target_path.read_text(encoding="utf-8")
+                    proposed_text = str(tool_args.get("content") or "")
+                    diff_text = compute_unified_diff_preview(
+                        existing_text,
+                        proposed_text,
+                        target_path.name,
+                    )
+                    summary_payload["diff_preview"] = redact_secrets(diff_text)
+
         await self._emit_status(
             awaiting_task,
             approval_request={
@@ -314,7 +334,7 @@ class ExecutionEngine:
                 "tool_name": approval_req.tool_name,
                 "risk_tier": int(approval_req.risk_tier),
                 "risk_label": approval_req.risk_tier.label,
-                "arguments_summary": approval_req.arguments_summary,
+                "arguments_summary": summary_payload,
                 "target_paths": list(approval_req.target_paths),
                 "target_urls": list(approval_req.target_urls),
                 "status": approval_req.status,
@@ -491,10 +511,13 @@ class TaskManager:
             )
             for step in plan.steps
         ]
+        task_meta = {**(metadata or {}), "rationale": plan.rationale}
+        if plan.matched_procedure_id is not None:
+            task_meta["matched_procedure_id"] = plan.matched_procedure_id
         task = self.task_store.create_task(
             goal=plan.goal,
             steps=drafts,
-            metadata={**(metadata or {}), "rationale": plan.rationale},
+            metadata=task_meta,
         )
         await self.engine._emit_status(task)
         return task, plan
@@ -521,11 +544,13 @@ class TaskManager:
             for idx, step in enumerate(plan.steps)
             if step.expected_output_keys
         }
-        return await self.engine.execute_task(
+        final_task = await self.engine.execute_task(
             task.id,
             expected_outputs_by_index=expected_map,
             pre_approved_tokens=pre_approved_tokens,
         )
+        self._finalize_skill_learning(final_task)
+        return final_task
 
     def start_background_task(
         self,
@@ -537,12 +562,84 @@ class TaskManager:
             for idx, step in enumerate(plan.steps)
             if step.expected_output_keys
         }
-        job = asyncio.create_task(
-            self.engine.execute_task(task.id, expected_outputs_by_index=expected_map)
-        )
+
+        async def _run_and_learn() -> TaskRecord:
+            final_task = await self.engine.execute_task(
+                task.id, expected_outputs_by_index=expected_map
+            )
+            self._finalize_skill_learning(final_task)
+            return final_task
+
+        job = asyncio.create_task(_run_and_learn())
         self._running_jobs[task.id] = job
         job.add_done_callback(lambda _fut, tid=task.id: self._running_jobs.pop(tid, None))
         return job
+
+    def _finalize_skill_learning(self, final_task: TaskRecord) -> None:
+        """Record replay outcomes and auto-save non-secret multi-step skills (`V2.7A`)."""
+        if self.procedural_memory is None:
+            return
+        matched_id = final_task.metadata.get("matched_procedure_id")
+        if isinstance(matched_id, int):
+            self.procedural_memory.record_outcome(
+                matched_id,
+                succeeded=(final_task.status is TaskStatus.COMPLETED),
+            )
+            return
+
+        if final_task.status is not TaskStatus.COMPLETED:
+            return
+        if final_task.metadata.get("skip_auto_skill"):
+            return
+        cleaned_goal = final_task.goal.strip()
+        if not cleaned_goal or redact_secrets(cleaned_goal) != cleaned_goal:
+            return
+        completed_steps = [
+            step for step in final_task.steps if step.status is TaskStepStatus.COMPLETED
+        ]
+        if len(completed_steps) < 2:
+            return
+
+        # Skip if any step carries huge inline write payloads or secrets.
+        planned_payload: list[dict[str, Any]] = []
+        step_descriptions: list[str] = []
+        for step in completed_steps:
+            tool = (step.tool_name or "").strip()
+            if not tool:
+                continue
+            args = dict(step.tool_args)
+            serialized_args = str(args)
+            if redact_secrets(serialized_args) != serialized_args or len(serialized_args) > 4096:
+                return
+            planned_payload.append({"title": step.title, "tool_name": tool, "tool_args": args})
+            step_descriptions.append(redact_secrets(f"{tool}: {step.title}"))
+
+        if len(planned_payload) < 2:
+            return
+
+        existing = next(
+            (
+                item
+                for item in self.procedural_memory.list_procedures(limit=200)
+                if item.trigger_pattern.strip().lower() == cleaned_goal.lower()
+            ),
+            None,
+        )
+        if existing is not None:
+            self.procedural_memory.record_outcome(existing.id, succeeded=True)
+            return
+
+        with suppress(Exception):
+            self.procedural_memory.create_procedure(
+                title=cleaned_goal[:100],
+                trigger_pattern=cleaned_goal[:160],
+                steps=step_descriptions,
+                success_count=1,
+                source="auto_learned_skill",
+                confidence=0.75,
+                importance=0.70,
+                metadata={"planned_steps": planned_payload},
+            )
 
     def notify_approval_decision(
         self,

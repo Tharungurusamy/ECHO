@@ -32,11 +32,22 @@ public final class ApprovalSheetViewModel {
         pendingRequests.first
     }
 
+    public var activeDiffPreview: String? {
+        guard let raw = activeRequest?.argumentsSummary["diff_preview"]?.stringValue else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public var sortedArgumentPairs: [(key: String, value: String)] {
         guard let active = activeRequest else { return [] }
-        return active.argumentsSummary.keys.sorted().compactMap { key in
-            active.argumentsSummary[key].map { (key: key, value: $0.displayString) }
-        }
+        return active.argumentsSummary.keys
+            .filter { $0 != "diff_preview" }
+            .sorted()
+            .compactMap { key in
+                active.argumentsSummary[key].map { (key: key, value: $0.displayString) }
+            }
     }
 
     public func enqueue(_ request: BridgeAgentApprovalRequestPayload) {

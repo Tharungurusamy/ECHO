@@ -14,6 +14,9 @@ public struct ApprovalSheetView: View {
             if let request = viewModel.activeRequest {
                 headerSection(for: request)
                 targetsSection(for: request)
+                if let diff = viewModel.activeDiffPreview {
+                    diffPreviewSection(diff: diff)
+                }
                 argumentsSection
                 controlsSection
             } else {
@@ -84,6 +87,45 @@ public struct ApprovalSheetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
         }
+    }
+
+    private func diffPreviewSection(diff: String) -> some View {
+        let lines = diff.components(separatedBy: "\n")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Proposed Diff")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(diffLineColor(line))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .frame(maxHeight: 150)
+            .padding(8)
+            .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func diffLineColor(_ line: String) -> Color {
+        if line.hasPrefix("+") && !line.hasPrefix("+++") {
+            return .green
+        }
+        if line.hasPrefix("-") && !line.hasPrefix("---") {
+            return .red
+        }
+        if line.hasPrefix("@@") {
+            return .cyan
+        }
+        return .primary
     }
 
     private var argumentsSection: some View {

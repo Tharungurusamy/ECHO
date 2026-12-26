@@ -69,6 +69,8 @@ public final class ChatPopoverViewModel {
     public typealias SaveSnippetHandler = @Sendable (_ filename: String, _ content: String) async throws -> String
     public typealias SaveWorkspaceFileHandler = @Sendable (_ path: String, _ content: String) async throws -> Void
     public typealias AIEditFileHandler = @Sendable (_ path: String, _ instruction: String) async throws -> String
+    public typealias AIEditWorkspaceHandler = @Sendable (_ folderPath: String, _ instruction: String) async throws -> [String]
+    public typealias ProceduralSkillsLoader = @Sendable () async throws -> [BridgeMemoryRecord]
     public typealias RunCodeFileHandler = @Sendable (_ path: String) async throws -> WorkspaceExecutionOutput
     public typealias OpenInVSCodeHandler = @Sendable (_ targetPath: String) async throws -> Void
     public typealias WorkspaceScanner = @Sendable () -> [WorkspaceFileEntry]
@@ -96,7 +98,10 @@ public final class ChatPopoverViewModel {
     }
     public private(set) var previewRevision: Int = 0
     public var aiEditInstruction: String = ""
+    public var isWorkspaceMultiFileEdit: Bool = false
     public private(set) var isAIEditingFile: Bool = false
+    public private(set) var learnedSkills: [BridgeMemoryRecord] = []
+    public private(set) var isLoadingSkills: Bool = false
     public private(set) var isWorkspaceSaving: Bool = false
     public private(set) var isRunningWorkspaceCode: Bool = false
     public private(set) var consoleOutput: WorkspaceExecutionOutput?
@@ -165,6 +170,8 @@ public final class ChatPopoverViewModel {
     private let saveSnippetHandler: SaveSnippetHandler?
     private let saveWorkspaceFileHandler: SaveWorkspaceFileHandler?
     private let aiEditFileHandler: AIEditFileHandler?
+    private let aiEditWorkspaceHandler: AIEditWorkspaceHandler?
+    private let proceduralSkillsLoader: ProceduralSkillsLoader?
     private let runCodeFileHandler: RunCodeFileHandler?
     private let openInVSCodeHandler: OpenInVSCodeHandler?
     private let workspaceScanner: WorkspaceScanner
@@ -203,6 +210,8 @@ public final class ChatPopoverViewModel {
         saveSnippetHandler: SaveSnippetHandler? = nil,
         saveWorkspaceFileHandler: SaveWorkspaceFileHandler? = nil,
         aiEditFileHandler: AIEditFileHandler? = nil,
+        aiEditWorkspaceHandler: AIEditWorkspaceHandler? = nil,
+        proceduralSkillsLoader: ProceduralSkillsLoader? = nil,
         runCodeFileHandler: RunCodeFileHandler? = nil,
         openInVSCodeHandler: OpenInVSCodeHandler? = nil,
         workspaceScanner: @escaping WorkspaceScanner = {
@@ -240,6 +249,8 @@ public final class ChatPopoverViewModel {
         self.saveSnippetHandler = saveSnippetHandler
         self.saveWorkspaceFileHandler = saveWorkspaceFileHandler
         self.aiEditFileHandler = aiEditFileHandler
+        self.aiEditWorkspaceHandler = aiEditWorkspaceHandler
+        self.proceduralSkillsLoader = proceduralSkillsLoader
         self.runCodeFileHandler = runCodeFileHandler
         self.openInVSCodeHandler = openInVSCodeHandler
         self.workspaceScanner = workspaceScanner
@@ -426,14 +437,72 @@ public final class ChatPopoverViewModel {
         }
     }
 
-    /// Asks ECHO to modify the currently selected Workspace file through `ApprovalSheet` (`V2.5`).
+    /// Resolves the active folder path eligible for multi-file Workspace AI editing (`V2.7B`).
+    public var targetWorkspaceEditFolderPath: String? {
+        if let root = openedWorkspaceRootPath {
+            return root
+        }
+        guard let selected = selectedWorkspaceFile else { return nil }
+        let url = URL(fileURLWithPath: selected.path)
+        if selected.sourceKind == .project {
+            return url.path
+        }
+        return url.deletingLastPathComponent().path
+    }
+
+    /// Refreshes saved `ProceduralMemory` skills (`V2.7C`).
+    public func loadLearnedSkills() async {
+        guard let loader = proceduralSkillsLoader, !isLoadingSkills else { return }
+        isLoadingSkills = true
+        defer { isLoadingSkills = false }
+        if let items = try? await loader() {
+            learnedSkills = items
+        }
+    }
+
+    /// Replays a saved `ProceduralMemory` skill safely through Action Mode (`V2.7C`).
+    @discardableResult
+    public func runLearnedSkill(_ skill: BridgeMemoryRecord) -> Task<Void, Never>? {
+        let prompt = (skill.triggerPattern ?? skill.title ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty, !isSending else { return nil }
+        isActionModeEnabled = true
+        draftInput = prompt
+        return submitMessage()
+    }
+
+    /// Asks ECHO to modify the selected Workspace file or multi-file folder through `ApprovalSheet` (`V2.5`–`V2.7B`).
     @discardableResult
     public func submitAIEditForSelectedFile() async -> Bool {
         let instruction = aiEditInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let selected = selectedWorkspaceFile,
-              selected.isEditableText,
-              !instruction.isEmpty,
-              !isAIEditingFile else {
+        guard !instruction.isEmpty, !isAIEditingFile else {
+            return false
+        }
+
+        if isWorkspaceMultiFileEdit, let folderPath = targetWorkspaceEditFolderPath {
+            guard let workspaceHandler = aiEditWorkspaceHandler else {
+                errorBanner = "Workspace multi-file AI editor handler is unavailable."
+                return false
+            }
+            isAIEditingFile = true
+            defer { isAIEditingFile = false }
+            do {
+                let touchedPaths = try await workspaceHandler(folderPath, instruction)
+                aiEditInstruction = ""
+                refreshWorkspaceFiles()
+                if let selected = selectedWorkspaceFile {
+                    selectWorkspaceFile(selected)
+                }
+                let fileCount = max(1, touchedPaths.count)
+                workspaceToast = "Updated \(fileCount) workspace file(s)."
+                return true
+            } catch {
+                errorBanner = Self.sanitizedErrorMessage(error.localizedDescription)
+                return false
+            }
+        }
+
+        guard let selected = selectedWorkspaceFile, selected.isEditableText else {
             return false
         }
         guard let handler = aiEditFileHandler else {

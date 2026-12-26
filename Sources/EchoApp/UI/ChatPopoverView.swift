@@ -590,34 +590,27 @@ public struct ChatPopoverView: View {
                     if selected.isEditableText {
                         HStack(spacing: 6) {
                             Button {
-                viewModel.toggleEmotionAwareness()
-            } label: {
-                Image(systemName: viewModel.isEmotionAwarenessEnabled ? "heart.text.square.fill" : "heart.text.square")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(viewModel.isEmotionAwarenessEnabled ? Color.pink : Color.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        viewModel.isEmotionAwarenessEnabled
-                            ? Color.pink.opacity(0.14)
-                            : Color.primary.opacity(0.05),
-                        in: Circle()
-                    )
-            }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.isSending)
-            .help(
-                viewModel.isEmotionAwarenessEnabled
-                    ? "Emotional Tone Awareness On (GoEmotions) — click to disable"
-                    : "Enable Emotional Tone Awareness (GoEmotions)"
-            )
-            .accessibilityLabel(
-                viewModel.isEmotionAwarenessEnabled
-                    ? "Disable Emotional Tone Awareness"
-                    : "Enable Emotional Tone Awareness"
-            )
+                                viewModel.isWorkspaceMultiFileEdit.toggle()
+                            } label: {
+                                Text(viewModel.isWorkspaceMultiFileEdit ? "Project" : "File")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        viewModel.isWorkspaceMultiFileEdit
+                                            ? Color.accentColor.opacity(0.20)
+                                            : Color.primary.opacity(0.08),
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.isAIEditingFile)
+                            .help("Switch between single-file edit and multi-file Workspace coding loop")
 
-            TextField(
-                                "Ask ECHO to edit \(selected.title)…",
+                            TextField(
+                                viewModel.isWorkspaceMultiFileEdit
+                                    ? "Ask ECHO to edit workspace folder…"
+                                    : "Ask ECHO to edit \(selected.title)…",
                                 text: $viewModel.aiEditInstruction
                             )
                             .textFieldStyle(.roundedBorder)
@@ -660,10 +653,33 @@ public struct ChatPopoverView: View {
             Divider().opacity(0.35)
             HStack(spacing: 6) {
                 Circle().fill(.green).frame(width: 6, height: 6)
-                Text("13 Tools · Preview · AI Edit")
+                Text("13 Tools · Skills · Diff Edit")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Menu {
+                    Button("Refresh Saved Skills") {
+                        Task { await viewModel.loadLearnedSkills() }
+                    }
+                    Divider()
+                    if viewModel.learnedSkills.isEmpty {
+                        Text("No saved procedural skills yet")
+                    } else {
+                        ForEach(viewModel.learnedSkills.prefix(8)) { skill in
+                            Button("\(skill.title ?? "Skill") (ok=\(skill.successCount ?? 0))") {
+                                _ = viewModel.runLearnedSkill(skill)
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Skills", systemImage: "sparkles")
+                        .font(.caption2.weight(.semibold))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .onAppear {
+                    Task { await viewModel.loadLearnedSkills() }
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

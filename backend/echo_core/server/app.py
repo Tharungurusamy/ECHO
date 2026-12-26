@@ -364,6 +364,7 @@ def create_app(
         security_gate=resolved_security_gate,
         router=resolved_cognitive,
         neural_router=resolved_intent_router,
+        procedural_memory=procedural_memory,
     )
     execution_engine = ExecutionEngine(
         task_store=task_store,

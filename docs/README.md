@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-26`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ6` (`ADR-073`–`ADR-095`)** — Bounded `TTSConfiguration.calibrated(from:emotion:sessionTrend:)` prosody modulation wired into `SpeechPlaybackCoordinator` & `AppDelegate` with clean idle/mute reset and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`260/260` Swift tests across `59` suites in `27.148s` sequential `--no-parallel`**, `0` Swift warnings, **`148/148` `pytest` in `63.02s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-26`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.7` + `Phase EQ1`–`EQ6` (`ADR-073`–`ADR-096`)** — Native auto-learned reusable `ProceduralMemory` skills (`ok/fail` feedback), multi-file Workspace coding loop (`Workspace edit` -> unified `diff_preview` in `ApprovalSheet` -> `code.run` verification), Workspace **Skills** menu, and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`261/261` Swift tests across `59` suites in `26.786s` sequential `--no-parallel`**, `0` Swift warnings, **`151/151` `pytest` in `62.67s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-26 — Post-v1.0 `V2.7`: Native Self-Improving Skills & Multi-File Workspace Coding Loop (`ADR-096`)
+- **Goal:** Integrate reusable Hermes-style `ProceduralMemory` skills (`ok/fail` tracking) and Claude-style multi-file Workspace coding (`Workspace edit` -> unified `diff_preview` in `ApprovalSheet` -> `code.run` test check) natively inside ECHO's `SecurityGate` without external un-audited CLIs.
+- **Files Created:** `backend/tests/test_v2_7_skills_and_workspace_diff.py`.
+- **Files Modified:** `backend/echo_core/memory/procedural.py`, `backend/echo_core/tools/project_builder.py`, `backend/echo_core/agents/{planner.py,engine.py}`, `backend/echo_core/server/app.py`, `Sources/EchoApp/UI/{ApprovalSheetViewModel.swift,ApprovalSheetView.swift,ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/{README.md,CURRENT_PHASE.md,ARCHITECTURAL_DECISIONS.md,TESTING.md,CHANGELOG.md}`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`261/261` Swift tests in `59` suites (`26.786s`)**, `0` Swift warnings, Ruff `All checks passed!`, **`151/151` `pytest` (`62.67s`)**, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`5.0M`).
 
 ### 2026-12-26 — `Phase EQ6`: Voice TTS Prosody Modulation from EQ Tone (`ADR-095`)
 - **Goal:** Modulate spoken TTS rate and pitch subtly and deterministically from detected GoEmotions tone and session mood trend without altering `EchoBehaviour`, mute guarantees, or idle loops.

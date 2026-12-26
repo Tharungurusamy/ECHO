@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -9,10 +10,13 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from echo_core.cognitive.router import ModelTierRouter
 from echo_core.cognitive.types import ChatMessage, ChatRole, LLMRequestConfig, ModelTier
+
+if TYPE_CHECKING:
+    from echo_core.security.gate import SecurityGate
 
 _MAX_WRITE_FILE_BYTES = 512 * 1024
 _MAX_PROJECT_TOTAL_BYTES = 1024 * 1024
@@ -405,6 +409,212 @@ async def propose_file_edit(
     if len(updated.encode("utf-8")) > _MAX_WRITE_FILE_BYTES:
         raise ValueError(f"Edited file exceeds {_MAX_WRITE_FILE_BYTES} byte safety limit.")
     return updated
+
+
+def compute_unified_diff_preview(
+    existing: str,
+    updated: str,
+    filename: str,
+    *,
+    max_lines: int = 18,
+    max_chars: int = 700,
+) -> str:
+    """Build a bounded unified diff snippet suitable for ApprovalSheet display (`V2.7B`)."""
+    diff_lines = list(
+        difflib.unified_diff(
+            existing.splitlines(),
+            updated.splitlines(),
+            fromfile=f"a/{filename}",
+            tofile=f"b/{filename}",
+            n=2,
+            lineterm="",
+        )
+    )
+    if not diff_lines:
+        return "(no text changes)"
+    clipped = diff_lines[:max_lines]
+    if len(diff_lines) > max_lines:
+        clipped.append(f"... (+{len(diff_lines) - max_lines} more diff lines)")
+    text = "\n".join(clipped)
+    if len(text) > max_chars:
+        text = text[: max_chars - 3].rstrip() + "..."
+    return text
+
+
+_SKIP_WORKSPACE_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".build",
+        "dist",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+    }
+)
+
+
+def gather_workspace_context_excerpts(
+    folder: Path,
+    query: str,
+    *,
+    security_gate: SecurityGate,
+    max_files: int = 5,
+    max_chars_per_file: int = 4000,
+) -> list[tuple[Path, str]]:
+    """Read up to `max_files` relevant allowed workspace text files safely (`V2.7B`)."""
+    root = folder.resolve()
+    if not root.is_dir():
+        return []
+
+    query_tokens = {
+        tok for tok in re.findall(r"[a-z0-9_]+", query.lower()) if len(tok) >= 2
+    }
+    scored_files: list[tuple[int, int, str, Path, str]] = []
+
+    for current_dir, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames if not d.startswith(".") and d not in _SKIP_WORKSPACE_DIRS
+        )
+        for fname in sorted(filenames):
+            if fname.startswith("."):
+                continue
+            candidate = Path(current_dir) / fname
+            if candidate.suffix.lower() not in _ALLOWED_TEXT_EXTENSIONS:
+                continue
+            try:
+                validated = security_gate.validate_path(str(candidate))
+                raw = validated.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            if len(raw) > _MAX_WRITE_FILE_BYTES:
+                continue
+            rel = str(validated.relative_to(root))
+            lower_blob = f"{rel.lower()} {raw[:1200].lower()}"
+            overlap = sum(1 for tok in query_tokens if tok in lower_blob)
+            code_priority = (
+                1
+                if validated.suffix.lower() in {".py", ".js", ".ts", ".swift", ".html"}
+                else 0
+            )
+            scored_files.append((overlap, code_priority, rel, validated, raw[:max_chars_per_file]))
+
+    scored_files.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    return [(item[3], item[4]) for item in scored_files[: max(1, min(max_files, 8))]]
+
+
+async def propose_workspace_edits(
+    *,
+    folder: Path,
+    file_excerpts: Sequence[tuple[Path, str]],
+    instruction: str,
+    security_gate: SecurityGate,
+    router: ModelTierRouter,
+    tier: ModelTier | None = None,
+    max_modified_files: int = 5,
+) -> tuple[list[tuple[Path, str, str]], Path | None]:
+    """Ask `ModelTierRouter` for a bounded multi-file edit + optional test script path (`V2.7B`)."""
+    root = folder.resolve()
+    files_context: list[str] = []
+    for path_obj, excerpt in file_excerpts:
+        rel = str(path_obj.resolve().relative_to(root))
+        files_context.append(f"=== FILE: {rel} ===\n{excerpt}")
+
+    directive = (
+        "You are ECHO's Workspace Multi-File Code Editor.\n"
+        "Return STRICT JSON ONLY matching:\n"
+        '{"edits": [{"relative_path": "<path relative to folder>", '
+        '"content": "<complete updated file contents>"}], '
+        '"verify_entry": "<optional relative .py/.js/.mjs/.swift script to run, or null>"}\n'
+        f"Modify at most {max_modified_files} existing text files inside the workspace. "
+        "Do NOT wrap JSON in markdown fences or prose."
+    )
+    prompt = (
+        f"Workspace folder: {root.name}\n"
+        f"Instruction: {instruction.strip()}\n\n"
+        + "\n\n".join(files_context)
+    )
+    config = LLMRequestConfig(
+        tier=tier or router.config.default_tier,
+        temperature=0.15,
+        max_tokens=4096,
+        system_prompt=directive,
+    )
+    chunks: list[str] = []
+    async for chunk in router.stream_chat(
+        [ChatMessage(role=ChatRole.USER, content=prompt)],
+        config=config,
+    ):
+        if chunk.delta_text:
+            chunks.append(chunk.delta_text)
+
+    cleaned_json = _extract_json_payload("".join(chunks))
+    try:
+        parsed = json.loads(cleaned_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Workspace AI editor returned invalid JSON: {exc}") from exc
+
+    raw_edits = parsed.get("edits") if isinstance(parsed, Mapping) else None
+    if not isinstance(raw_edits, list) or not raw_edits:
+        raise ValueError("Workspace AI editor returned no edits.")
+
+    results: list[tuple[Path, str, str]] = []
+    seen_paths: set[Path] = set()
+    for item in raw_edits[:max_modified_files]:
+        if not isinstance(item, Mapping):
+            continue
+        rel_str = str(item.get("relative_path") or "").strip()
+        raw_content = item.get("content")
+        if not rel_str or not isinstance(raw_content, str):
+            continue
+        rel_path = Path(rel_str)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            raise ValueError(f"Rejected unsafe relative workspace path '{rel_str}'.")
+        candidate = (root / rel_path).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"Edited path '{rel_str}' escapes workspace root.") from exc
+        if candidate in seen_paths:
+            continue
+        seen_paths.add(candidate)
+
+        validated = security_gate.validate_path(str(candidate))
+        validate_write_target_extension(validated)
+        if not validated.is_file():
+            raise ValueError(f"Multi-file edit target '{rel_str}' does not exist.")
+        updated_text = strip_outer_code_fences(raw_content)
+        if not updated_text.strip():
+            raise ValueError(f"Edited content for '{rel_str}' is empty.")
+        if len(updated_text.encode("utf-8")) > _MAX_WRITE_FILE_BYTES:
+            raise ValueError(f"Edited file '{rel_str}' exceeds size safety limit.")
+        existing_text = validated.read_text(encoding="utf-8")
+        if updated_text == existing_text:
+            continue
+        diff = compute_unified_diff_preview(existing_text, updated_text, rel_str)
+        results.append((validated, updated_text, diff))
+
+    if not results:
+        raise ValueError("No effective file changes proposed for workspace edit.")
+
+    verify_path: Path | None = None
+    raw_verify = parsed.get("verify_entry") if isinstance(parsed, Mapping) else None
+    if isinstance(raw_verify, str) and raw_verify.strip():
+        v_rel = Path(raw_verify.strip())
+        if not v_rel.is_absolute() and ".." not in v_rel.parts:
+            v_cand = (root / v_rel).resolve()
+            if (
+                v_cand.is_file()
+                and v_cand.suffix.lower() in {".py", ".js", ".mjs", ".swift"}
+            ):
+                try:
+                    v_cand.relative_to(root)
+                    verify_path = security_gate.validate_path(str(v_cand))
+                except Exception:
+                    verify_path = None
+    return results, verify_path
 
 
 def summarize_created_files_metadata(files: Sequence[Any]) -> str:

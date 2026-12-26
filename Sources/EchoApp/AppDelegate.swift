@@ -2088,6 +2088,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                         return updated
                     },
+                    aiEditWorkspaceHandler: { folderPath, instruction in
+                        let task = try await client.runAgentTask(
+                            BridgeAgentRunRequest(
+                                goal: "Workspace edit \(folderPath): \(instruction)",
+                                waitForCompletion: true
+                            ),
+                            timeout: 150.0
+                        )
+                        if task.status.lowercased() != "completed" {
+                            throw NSError(
+                                domain: "EchoWorkspace",
+                                code: 5,
+                                userInfo: [NSLocalizedDescriptionKey: task.errorMessage ?? "Workspace multi-file edit was denied or failed."]
+                            )
+                        }
+                        return task.steps.compactMap { $0.output?["path"]?.stringValue }
+                    },
+                    proceduralSkillsLoader: {
+                        let list = try await client.listMemories(type: .procedural, limit: 20)
+                        return list.items
+                    },
                     runCodeFileHandler: { path in
                         let filename = URL(fileURLWithPath: path).lastPathComponent
                         let task = try await client.runAgentTask(

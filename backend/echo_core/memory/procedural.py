@@ -207,6 +207,24 @@ class ProceduralMemory:
         )
         return scored[:clamped_limit]
 
+    def find_reusable_skill(
+        self,
+        goal: str,
+        *,
+        min_score: float = 0.72,
+        now: datetime | str | None = None,
+    ) -> tuple[ProceduralMemoryRecord, float] | None:
+        """Return highest-scoring reliable learned skill matching `goal` (`V2.7A`)."""
+        matches = self.match_procedures(goal, limit=5, now=now)
+        for record, score in matches:
+            if score < min_score:
+                continue
+            if record.failure_count > record.success_count + 1:
+                continue
+            if record.steps:
+                return record, score
+        return None
+
     def build_prompt_context_block(
         self,
         query: str,

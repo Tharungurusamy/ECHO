@@ -1224,4 +1224,143 @@ struct EchoAppLaptopActionTests {
         delegate.syncBehaviorToChatPhase(.idle, talkIntensity: nil)
         #expect(delegate.speechPlaybackCoordinator.currentConfiguration == baseline)
     }
+
+    @Test("V2.7C ApprovalSheet extracts diff preview and ChatPopoverViewModel runs multi-file edits & saved skills")
+    @MainActor
+    func v27ApprovalDiffPreviewMultiFileEditAndSkills() async throws {
+        let approvalPayload = try JSONDecoder().decode(
+            BridgeAgentApprovalRequestPayload.self,
+            from: Data(
+                """
+                {
+                  "request_id": "req-diff-1",
+                  "task_id": "task-diff-1",
+                  "step_id": "step-diff-1",
+                  "tool_name": "fs.write_file",
+                  "risk_tier": 2,
+                  "risk_label": "workspace_write",
+                  "arguments_summary": {
+                    "path": "/Users/tharun/Desktop/demo/calc.py",
+                    "overwrite": true,
+                    "diff_preview": "--- a/calc.py\\n+++ b/calc.py\\n@@ -1 +1 @@\\n-return a - b\\n+return a + b"
+                  },
+                  "target_paths": ["/Users/tharun/Desktop/demo/calc.py"],
+                  "target_urls": [],
+                  "status": "pending",
+                  "created_at": "2026-12-26T16:40:00Z",
+                  "expires_at": "2026-12-26T16:42:00Z"
+                }
+                """.utf8
+            )
+        )
+        let approvalVM = ApprovalSheetViewModel(initialRequest: approvalPayload) { req in
+            BridgeAgentApproveResponse(
+                requestId: req.requestId,
+                status: "approved",
+                approved: true,
+                approvalToken: "tok",
+                tokenId: nil,
+                expiresAt: nil
+            )
+        }
+        #expect(approvalVM.activeDiffPreview?.contains("+return a + b") == true)
+        #expect(approvalVM.sortedArgumentPairs.contains { $0.key == "diff_preview" } == false)
+
+        let skillRecord = try JSONDecoder().decode(
+            BridgeMemoryRecord.self,
+            from: Data(
+                """
+                {
+                  "id": 77,
+                  "memory_type": "procedural",
+                  "source": "auto_learned_skill",
+                  "confidence": 0.85,
+                  "importance": 0.75,
+                  "created_at": "2026-12-26T16:30:00Z",
+                  "last_accessed_at": "2026-12-26T16:30:00Z",
+                  "user_pinned": false,
+                  "title": "Inspect Demo Workspace",
+                  "trigger_pattern": "Inspect Demo Workspace",
+                  "steps": ["fs.list_tree: List files", "fs.read_excerpt: Read README"],
+                  "success_count": 3,
+                  "failure_count": 0
+                }
+                """.utf8
+            )
+        )
+
+        final class CallRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var workspaceCalls: [(String, String)] = []
+            private var agentGoals: [String] = []
+
+            func recordWorkspace(_ folder: String, _ instruction: String) {
+                lock.lock()
+                workspaceCalls.append((folder, instruction))
+                lock.unlock()
+            }
+
+            func recordGoal(_ goal: String) {
+                lock.lock()
+                agentGoals.append(goal)
+                lock.unlock()
+            }
+
+            func snapshotWorkspace() -> [(String, String)] {
+                lock.lock()
+                let copy = workspaceCalls
+                lock.unlock()
+                return copy
+            }
+
+            func snapshotGoals() -> [String] {
+                lock.lock()
+                let copy = agentGoals
+                lock.unlock()
+                return copy
+            }
+        }
+
+        let recorder = CallRecorder()
+        let workspaceFolder = "/Users/tharun/Desktop/DemoProject"
+        let sampleEntry = WorkspaceFileEntry(
+            title: "calc.py",
+            path: "\(workspaceFolder)/calc.py",
+            language: "python",
+            sourceKind: .file
+        )
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { _ in AsyncThrowingStream { $0.finish() } },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "r", status: "cancelled") },
+            agentTaskHandler: { goal in
+                recorder.recordGoal(goal)
+                return "Completed \(goal)."
+            },
+            aiEditWorkspaceHandler: { folder, instruction in
+                recorder.recordWorkspace(folder, instruction)
+                return ["\(folder)/calc.py", "\(folder)/test_calc.py"]
+            },
+            proceduralSkillsLoader: { [skillRecord] },
+            workspaceScanner: { [sampleEntry] }
+        )
+
+        vm.refreshWorkspaceFiles()
+        vm.selectWorkspaceFile(sampleEntry)
+        vm.isWorkspaceMultiFileEdit = true
+        vm.aiEditInstruction = "Fix add() and verify tests"
+
+        let updated = await vm.submitAIEditForSelectedFile()
+        #expect(updated == true)
+        let workspaceCalls = recorder.snapshotWorkspace()
+        #expect(workspaceCalls.count == 1)
+        #expect(workspaceCalls[0].0 == workspaceFolder)
+        #expect(vm.workspaceToast?.contains("2 workspace file(s)") == true)
+
+        await vm.loadLearnedSkills()
+        #expect(vm.learnedSkills.count == 1)
+        await vm.runLearnedSkill(skillRecord)?.value
+        #expect(vm.isActionModeEnabled == true)
+        #expect(recorder.snapshotGoals().contains("Inspect Demo Workspace"))
+    }
 }

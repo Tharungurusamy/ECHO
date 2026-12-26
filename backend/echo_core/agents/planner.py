@@ -10,6 +10,7 @@ from typing import Any
 
 from echo_core.cognitive.router import ModelTierRouter
 from echo_core.cognitive.types import ChatMessage, ChatRole, LLMRequestConfig, ModelTier
+from echo_core.memory.procedural import ProceduralMemory
 from echo_core.routing.service import NeuralRouterService
 from echo_core.security.gate import SecurityGate, SecurityGateError
 from echo_core.tools.builtin import DEFAULT_ALLOWED_APPS, resolve_allowed_app_name
@@ -23,6 +24,10 @@ _DIRECT_OPEN_APP_RE = re.compile(
 )
 _DIRECT_EDIT_FILE_RE = re.compile(
     r"^(?:edit|update|modify)\s+(?:file\s+)?(/[^\s:]+)\s*:\s*(.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_DIRECT_WORKSPACE_EDIT_RE = re.compile(
+    r"^(?:workspace\s+edit|project\s+edit|refactor\s+workspace)\s+(/[^\n:]+?)\s*:\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -55,6 +60,7 @@ class TaskPlan:
     steps: tuple[PlannedStep, ...]
     rationale: str = ""
     used_llm: bool = False
+    matched_procedure_id: int | None = None
 
 
 class ToolSelector:
@@ -96,12 +102,14 @@ class Planner:
         security_gate: SecurityGate,
         router: ModelTierRouter | None = None,
         neural_router: NeuralRouterService | None = None,
+        procedural_memory: ProceduralMemory | None = None,
         max_steps: int = 8,
     ) -> None:
         self.registry = registry
         self.security_gate = security_gate
         self.router = router
         self.neural_router = neural_router
+        self.procedural_memory = procedural_memory
         self.selector = ToolSelector(registry)
         self.max_steps = max(1, min(int(max_steps), 20))
 
@@ -164,6 +172,14 @@ class Planner:
                     except PlannerError:
                         pass
 
+        workspace_plan = await self._try_build_workspace_edit_plan(
+            cleaned_goal,
+            tier=tier,
+            max_risk_tier=max_risk_tier,
+        )
+        if workspace_plan is not None:
+            return workspace_plan
+
         edit_plan = await self._try_build_file_edit_plan(
             cleaned_goal,
             tier=tier,
@@ -221,6 +237,34 @@ class Planner:
                         )
                 except PlannerError:
                     pass
+
+        if self.procedural_memory is not None:
+            skill_match = self.procedural_memory.find_reusable_skill(cleaned_goal)
+            if skill_match is not None:
+                proc, score = skill_match
+                raw_saved = proc.metadata.get("planned_steps") if proc.metadata else None
+                if isinstance(raw_saved, list) and raw_saved:
+                    try:
+                        coerced = [self._coerce_step(item) for item in raw_saved]
+                        if max_risk_tier is None or all(
+                            self.registry.contains(step.tool_name)
+                            and self.registry.get(step.tool_name).risk_tier <= max_risk_tier
+                            for step in coerced
+                        ):
+                            validated_skill = self._validate_steps(coerced)
+                            return TaskPlan(
+                                goal=cleaned_goal,
+                                steps=validated_skill,
+                                rationale=(
+                                    f"Replaying learned skill '{proc.title}' "
+                                    f"(score={score:.2f}, ok={proc.success_count}, "
+                                    f"fail={proc.failure_count})."
+                                ),
+                                used_llm=False,
+                                matched_procedure_id=proc.id,
+                            )
+                    except PlannerError:
+                        pass
 
         if self.router is None:
             raise PlannerError(
@@ -493,6 +537,105 @@ class Planner:
             goal=goal,
             steps=validated,
             rationale=f"AI-proposed update for '{target.name}' pending ApprovalSheet confirmation.",
+            used_llm=True,
+        )
+
+    async def _try_build_workspace_edit_plan(
+        self,
+        goal: str,
+        *,
+        tier: ModelTier | None,
+        max_risk_tier: RiskTier | None,
+    ) -> TaskPlan | None:
+        match = _DIRECT_WORKSPACE_EDIT_RE.match(goal.strip())
+        if match is None or not self.registry.contains("fs.write_file"):
+            return None
+        write_spec = self.registry.get("fs.write_file")
+        if max_risk_tier is not None and write_spec.risk_tier > max_risk_tier:
+            raise PlannerError(
+                "risk_tier_exceeded",
+                "fs.write_file exceeds the requested maximum risk tier.",
+            )
+
+        raw_folder, instruction = match.group(1).strip(), match.group(2).strip()
+        if not instruction:
+            raise PlannerError(
+                "empty_edit_instruction",
+                "Workspace edit instruction must not be empty.",
+            )
+        try:
+            folder = self.security_gate.validate_path(raw_folder)
+        except SecurityGateError as exc:
+            raise PlannerError(exc.code, exc.message) from exc
+        if not folder.is_dir():
+            raise PlannerError(
+                "target_not_found",
+                f"Workspace folder '{folder}' does not exist.",
+            )
+        if self.router is None:
+            raise PlannerError(
+                "planner_unconfigured",
+                "Cognitive router is unavailable to edit workspace files.",
+            )
+
+        from echo_core.tools.project_builder import (
+            gather_workspace_context_excerpts,
+            propose_workspace_edits,
+        )
+
+        excerpts = gather_workspace_context_excerpts(
+            folder, instruction, security_gate=self.security_gate
+        )
+        if not excerpts:
+            raise PlannerError(
+                "empty_workspace",
+                f"No editable text files found inside '{folder.name}'.",
+            )
+        try:
+            proposed, verify_script = await propose_workspace_edits(
+                folder=folder,
+                file_excerpts=excerpts,
+                instruction=instruction,
+                security_gate=self.security_gate,
+                router=self.router,
+                tier=tier,
+            )
+        except ValueError as exc:
+            raise PlannerError("invalid_workspace_edit", str(exc)) from exc
+
+        steps: list[PlannedStep] = [
+            PlannedStep(
+                title=f"Update {path_obj.name}",
+                tool_name="fs.write_file",
+                tool_args={
+                    "path": str(path_obj),
+                    "content": updated_text,
+                    "create_parents": False,
+                    "overwrite": True,
+                    "open_after_write": False,
+                },
+            )
+            for path_obj, updated_text, _diff in proposed
+        ]
+        if verify_script is not None and self.registry.contains("code.run"):
+            run_spec = self.registry.get("code.run")
+            if max_risk_tier is None or run_spec.risk_tier <= max_risk_tier:
+                steps.append(
+                    PlannedStep(
+                        title=f"Verify {verify_script.name}",
+                        tool_name="code.run",
+                        tool_args={"path": str(verify_script)},
+                    )
+                )
+
+        validated = self._validate_steps(steps[: self.max_steps])
+        return TaskPlan(
+            goal=goal,
+            steps=validated,
+            rationale=(
+                f"Workspace multi-file update across {len(proposed)} file(s) "
+                "pending ApprovalSheet confirmation."
+            ),
             used_llm=True,
         )
 

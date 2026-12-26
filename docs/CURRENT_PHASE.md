@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Phase EQ6` **COMPLETED & VERIFIED** (`2026-12-26`, `ADR-095`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ6`**  
+> **Updated:** `Post-v1.0 V2.7` **COMPLETED & VERIFIED** (`2026-12-26`, `ADR-096`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1`–`V2.7` + `Phase EQ1`–`EQ6`**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **ECHO EQ `Phase EQ6` Verified (`ADR-095`)** — Voice TTS Prosody Modulation (`TTSConfiguration.calibrated`) from GoEmotions Tone & Session Mood Trend (`dist/ECHO-macOS.dmg` `5.0M`) |
-| **Last Completed Milestone** | `Phase EQ6` — Voice TTS Prosody Modulation from EQ Tone (`COMPLETED`, `ADR-095`) |
-| **Next Milestone** | **Awaiting user direction** *(Ready to commit/push `Phase EQ6`, launch `dist/Echo.app`, or plan next phase)* |
+| **Macro Phase** | **Post-v1.0 `V2.7` Verified (`ADR-096`)** — Native Self-Improving Procedural Skills (`ProceduralMemory` + `TaskManager`), Multi-File Workspace Coding Loop (`diff_preview` + `code.run` Verify) & `ApprovalSheet` Diff UI (`dist/ECHO-macOS.dmg` `5.0M`) |
+| **Last Completed Milestone** | `V2.7` — Native Self-Improving Skills & Multi-File Workspace Coding Loop (`COMPLETED`, `ADR-096`) |
+| **Next Milestone** | **Awaiting user direction** *(Ready to commit/push `V2.7`, launch `dist/Echo.app` live, or start next milestone)* |
 
 ---
 
@@ -80,4 +80,4 @@
 
 ## Next Step
 
-All planned **`V2.1`–`V2.6`** and **`Phase EQ1`–`EQ6`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` verified). Awaiting user confirmation before committing/pushing `Phase EQ6` (`ADR-095`) to `origin/main` or starting any new milestone.
+All planned **`V2.1`–`V2.7`** and **`Phase EQ1`–`EQ6`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` verified). Awaiting user confirmation before committing/pushing `V2.7` (`ADR-096`) to `origin/main` or starting any new milestone.
