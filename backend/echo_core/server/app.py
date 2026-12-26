@@ -58,7 +58,12 @@ from echo_core.cognitive.types import (
     friendly_error_message,
 )
 from echo_core.config import EchoCoreConfig
-from echo_core.eq import EchoEmotionService, EmotionClassification
+from echo_core.eq import (
+    EchoEmotionService,
+    EmotionClassification,
+    SessionMoodSnapshot,
+    SessionMoodTracker,
+)
 from echo_core.evaluation import run_deep_learning_bench
 from echo_core.learning import (
     ContinualLearningCoordinator,
@@ -268,6 +273,7 @@ def create_app(
     event_hub = EventHub()
     resolved_cognitive = cognitive_router or ModelTierRouter()
     resolved_emotion_service = emotion_service or EchoEmotionService(config=config)
+    emotion_mood_tracker = SessionMoodTracker()
     prompt_assembler = PromptAssembler()
     cognitive_requests = ActiveCognitiveRequestRegistry()
     memory_repository = MemoryRepository(resolved_db)
@@ -417,6 +423,7 @@ def create_app(
         app.state.behaviour_shadow_scorer = resolved_shadow_scorer
         app.state.cognitive_router = resolved_cognitive
         app.state.emotion_service = resolved_emotion_service
+        app.state.emotion_mood_tracker = emotion_mood_tracker
         app.state.cognitive_requests = cognitive_requests
         app.state.memory_repository = memory_repository
         app.state.short_term_memory = short_term_memory
@@ -1034,6 +1041,7 @@ def create_app(
                     )
 
                 eq_classification: EmotionClassification | None = None
+                eq_mood_snapshot: SessionMoodSnapshot | None = None
                 if payload.include_emotion_context and latest_user_query:
                     try:
                         active_eq: EchoEmotionService = getattr(
@@ -1041,10 +1049,22 @@ def create_app(
                             "emotion_service",
                             resolved_emotion_service,
                         )
+                        active_mood_tracker: SessionMoodTracker = getattr(
+                            request.app.state,
+                            "emotion_mood_tracker",
+                            emotion_mood_tracker,
+                        )
                         eq_classification = await asyncio.to_thread(
                             active_eq.classify, latest_user_query
                         )
-                        eq_block = active_eq.build_prompt_context_block(eq_classification)
+                        if session_id and eq_classification.status == "ready":
+                            eq_mood_snapshot = active_mood_tracker.record(
+                                session_id, eq_classification
+                            )
+                        eq_block = active_eq.build_prompt_context_block(
+                            eq_classification,
+                            mood_snapshot=eq_mood_snapshot,
+                        )
                         if eq_block is not None:
                             effective_blocks.append(eq_block)
                     except Exception as exc:
@@ -1180,10 +1200,25 @@ def create_app(
                         for item in eq_classification.detected_emotions
                         if item.emotion != "neutral"
                     ][:3]
+                    session_trend_value = (
+                        eq_mood_snapshot.session_trend
+                        if eq_mood_snapshot is not None
+                        and eq_mood_snapshot.session_trend != "initial"
+                        else None
+                    )
                     if non_neutral_eq:
-                        metadata_payload["emotion_tone"] = {
+                        tone_meta: dict[str, Any] = {
                             "primary_emotion": eq_classification.primary_emotion,
                             "detected_emotions": non_neutral_eq,
+                        }
+                        if session_trend_value is not None:
+                            tone_meta["session_trend"] = session_trend_value
+                        metadata_payload["emotion_tone"] = tone_meta
+                    elif session_trend_value in {"sustained_distressed", "escalating_tension"}:
+                        metadata_payload["emotion_tone"] = {
+                            "primary_emotion": eq_mood_snapshot.sustained_emotion or "neutral",
+                            "detected_emotions": [],
+                            "session_trend": session_trend_value,
                         }
                 yield _format_sse("metadata", metadata_payload)
 
@@ -1621,9 +1656,16 @@ def create_app(
 
     @app.post("/v1/memory/short-term/clear", response_model=ClearShortTermResponse)
     async def clear_short_term_memory_endpoint(
+        request: Request,
         payload: ClearShortTermRequest | None = Body(default=None),
     ) -> ClearShortTermResponse:
         resolved = payload or ClearShortTermRequest()
+        active_mood_tracker: SessionMoodTracker = getattr(
+            request.app.state,
+            "emotion_mood_tracker",
+            emotion_mood_tracker,
+        )
+        active_mood_tracker.clear_session(resolved.session_id)
         compacted_item: MemoryRecordResponse | None = None
         if resolved.compact and resolved.session_id:
             existing_turns = memory_repository.list_session_turns(resolved.session_id, limit=500)

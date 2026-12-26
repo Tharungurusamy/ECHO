@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-25`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ4` (`ADR-073`–`ADR-093`)** — Non-PII GoEmotions `emotion_tone` SSE metadata, Chat tone strip + composer quick toggle, calibrated talk intensity (`calibratedTalkIntensity`), and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`258/258` Swift tests across `59` suites in `27.947s` sequential `--no-parallel`**, `0` Swift warnings, **`146/146` `pytest` in `62.70s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-26`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ5` (`ADR-073`–`ADR-094`)** — Isolated `v1` vs `v2` non-regression benchmark gate (`v1` retained active), in-RAM `SessionMoodTracker` continuity (`session_trend` + `/v1/memory/short-term/clear` reset), Chat trend badge, and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`258/258` Swift tests across `59` suites in `26.679s` sequential `--no-parallel`**, `0` Swift warnings, **`148/148` `pytest` in `62.86s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,12 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-26 — `Phase EQ5`: Conversation Mood Continuity & GoEmotions Rare-Class Tuning (`ADR-094`)
+- **Goal:** Benchmark an isolated `v2` GoEmotions classifier (`max_len=96`, cosine schedule, `max_pos_weight=8`) against `v1` behind a non-regression promotion gate, add in-RAM per-session emotional trajectory continuity (`SessionMoodTracker`), and surface concise session mood trend labels in Chat UI without altering `EchoBehaviour`, `A13`, or idle loops.
+- **Files Created:** `backend/echo_core/eq/mood.py`, `backend/tests/test_eq5_mood_continuity.py` (+ isolated `ECHO-Research/GoEmotions/scripts/train_v2.py` & `reports/eq5_v1_vs_v2_comparison.*`).
+- **Files Modified:** `backend/echo_core/eq/{__init__.py,service.py}`, `backend/echo_core/server/app.py`, `Sources/EchoBridge/BridgeDTOs.swift`, `Sources/EchoApp/UI/{ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/{README.md,CURRENT_PHASE.md,ARCHITECTURAL_DECISIONS.md,TESTING.md,CHANGELOG.md}`.
+- **Verification:** `v2` benchmarked `micro_f1=0.5885` (+0.0032) & rare-7 F1 `0.3209` (+0.0021) with `macro_f1=0.5023` vs `v1` `0.5041` -> promotion gate safely kept `distilbert-goemotions-v1` active (`promoted=false`); `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`258/258` Swift tests in `59` suites (`26.679s`)**, `0` Swift warnings, Ruff `All checks passed!`, **`148/148` `pytest` (`62.86s`)**, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built & verified `dist/ECHO-macOS.dmg` (`5.0M`).
 
 ### 2026-12-25 — `Phase EQ4`: Live EQ Tone Feedback, Companion Reaction Polish & Packaging (`ADR-093`)
 - **Goal:** Surface non-PII GoEmotions metadata in the Chat UI with a quick composer toggle, gently calibrate interactive companion talk intensity, and package an updated verified `.dmg` without touching `EchoBehaviour` or idle loops.

@@ -171,6 +171,19 @@ Verified in Step 1 that Apple Command Line Tools (`Swift 6.3.3`, `Testing.framew
 - **DMG Packaging (`./scripts/package-dmg.sh`):**
   - `hdiutil verify`: checksum of `dist/ECHO-macOS.dmg` (`5.0M`) is **`VALID`**.
 
+### 3.8 `Phase EQ5` Verification (`2026-12-26`, `ADR-094`)
+- **Isolated `EQ5.1` Benchmark (`ECHO-Research/GoEmotions/scripts/train_v2.py`):**
+  - Held-out test (`n=5,427`): `v2` achieved `micro_f1=0.5885` vs `v1` `0.5853`, rare-7 mean F1 `0.3209` vs `v1` `0.3188`, `weighted_f1=0.5895`, `macro_f1=0.5023` vs `v1` `0.5041` -> non-regression gate kept `distilbert-goemotions-v1` active (`promoted=false`).
+- **`./scripts/verify.sh` Gate (`Phase EQ5`):**
+  - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/`/v1/cognitive` leaks)
+  - `swift build`: **`0`** Swift compiler warnings (`SWIFT_WARNINGS: 0`, `Build complete! (6.55s)`)
+  - `swift test --no-parallel`: **`258/258` Swift tests across `59` suites passed in `26.679s`**
+  - `ruff check backend/echo_core backend/tests`: **`All checks passed!`**
+  - `pytest -q backend/tests`: **`148/148` passed in `62.86s`** (`+2` tests in `test_eq5_mood_continuity.py` covering EMA mood arc transitions, LRU eviction, multi-turn `/v1/cognitive/chat`, and `/v1/memory/short-term/clear` reset)
+  - `bundle-app.sh` + `codesign --verify --deep --strict`: **`CODESIGN_STRICT_OK`**
+- **DMG Packaging (`./scripts/package-dmg.sh`):**
+  - `hdiutil verify`: checksum of `dist/ECHO-macOS.dmg` (`5.0M`) is **`VALID`**.
+
 ---
 
 ## 4. Known Testing Limitations & Mitigations

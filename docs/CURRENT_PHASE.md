@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Phase EQ4` **COMPLETED & VERIFIED** (`2026-12-25`, `ADR-093`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ4`**  
+> **Updated:** `Phase EQ5` **COMPLETED & VERIFIED** (`2026-12-26`, `ADR-094`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ5`**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **ECHO EQ `Phase EQ4` Verified (`ADR-093`)** — Non-PII GoEmotions Tone Telemetry, Chat Tone Strip + Header Toggle, Calibrated Talk Intensity & Packaged `dist/ECHO-macOS.dmg` |
-| **Last Completed Milestone** | `Phase EQ4` — Live EQ Tone Feedback, Companion Reaction Polish & Release Packaging (`COMPLETED`, `ADR-093`) |
-| **Next Milestone** | **Awaiting user direction** *(Ready for interactive use, `origin/main` push, or next feature request)* |
+| **Macro Phase** | **ECHO EQ `Phase EQ5` Verified (`ADR-094`)** — Isolated `v2` Non-Regression Benchmark Gate + In-RAM `SessionMoodTracker` Continuity & UI Trend Pill (`dist/ECHO-macOS.dmg` `5.0M`) |
+| **Last Completed Milestone** | `Phase EQ5` — Conversation Mood Continuity & GoEmotions Rare-Class Tuning (`COMPLETED`, `ADR-094`) |
+| **Next Milestone** | **Awaiting user direction** *(Ready to commit/push `Phase EQ5` or explore next feature)* |
 
 ---
 
@@ -80,4 +80,4 @@
 
 ## Next Step
 
-All planned **`V2.1`–`V2.6`** and **`Phase EQ1`–`EQ4`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` verified). Awaiting user confirmation before starting any new milestone or pushing local commits to `origin/main`.
+All planned **`V2.1`–`V2.6`** and **`Phase EQ1`–`EQ5`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` verified). Awaiting user confirmation before committing/pushing `Phase EQ5` to `origin/main` or starting any new milestone.

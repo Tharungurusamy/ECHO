@@ -1026,7 +1026,8 @@ public final class ChatPopoverViewModel {
                     if let incomingCitations = metadataEvent.citations, !incomingCitations.isEmpty {
                         attachCitations(incomingCitations, to: assistantTurnId)
                     }
-                    if let tone = metadataEvent.emotionTone, !tone.detectedEmotions.isEmpty {
+                    if let tone = metadataEvent.emotionTone,
+                       !tone.detectedEmotions.isEmpty || tone.displayTrendLabel != nil {
                         detectedToneBadge = tone
                         onEmotionToneDetected?(tone)
                     } else {

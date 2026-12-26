@@ -1094,7 +1094,8 @@ struct EchoAppLaptopActionTests {
         var detectedCallbacks: [BridgeEmotionToneMetadata] = []
         let expectedTone = BridgeEmotionToneMetadata(
             primaryEmotion: "sadness",
-            detectedEmotions: [BridgeDetectedEmotion(emotion: "sadness", probability: 0.91)]
+            detectedEmotions: [BridgeDetectedEmotion(emotion: "sadness", probability: 0.91)],
+            sessionTrend: "sustained_distressed"
         )
 
         let vm = ChatPopoverViewModel(
@@ -1140,6 +1141,7 @@ struct EchoAppLaptopActionTests {
         await vm.submitMessage()?.value
 
         #expect(vm.detectedToneBadge == expectedTone)
+        #expect(vm.detectedToneBadge?.displayTrendLabel == "Supportive")
         #expect(detectedCallbacks == [expectedTone])
 
         vm.clearConversation()

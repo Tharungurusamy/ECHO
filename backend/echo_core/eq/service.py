@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from echo_core.cognitive.prompt import PromptContextBlock
 from echo_core.config import EchoCoreConfig
+from echo_core.eq.mood import MOOD_TREND_GUIDANCE, SessionMoodSnapshot
 from echo_core.eq.taxonomy import (
     EMOTION_TONE_GUIDANCE,
     GOEMOTIONS_CATEGORIES,
@@ -85,9 +86,21 @@ def resolve_default_eq_model_dir(config: EchoCoreConfig | None = None) -> Path |
 
     # Repo-local dev fallback: backend/echo_core/eq/service.py -> <repo>/ECHO-Research/...
     repo_root = Path(__file__).resolve().parents[3]
-    candidates.append(
-        repo_root / "ECHO-Research" / "GoEmotions" / "models" / DEFAULT_EQ_MODEL_ID
+    research_models = repo_root / "ECHO-Research" / "GoEmotions" / "models"
+    comparison_path = (
+        repo_root / "ECHO-Research" / "GoEmotions" / "reports" / "eq5_v1_vs_v2_comparison.json"
     )
+    if comparison_path.is_file():
+        try:
+            comp = json.loads(comparison_path.read_text(encoding="utf-8"))
+            if bool(comp.get("promoted")):
+                candidates.append(research_models / "distilbert-goemotions-v2")
+        except (OSError, ValueError):
+            pass
+    if config is not None:
+        models_root = config.models_dir or (config.data_dir / "models")
+        candidates.insert(0, models_root / "eq" / "distilbert-goemotions-v2")
+    candidates.append(research_models / DEFAULT_EQ_MODEL_ID)
 
     for candidate in candidates:
         try:
@@ -334,40 +347,49 @@ class EchoEmotionService:
         cls,
         classification: EmotionClassification,
         *,
+        mood_snapshot: SessionMoodSnapshot | None = None,
         priority: int = DEFAULT_PROMPT_PRIORITY,
     ) -> PromptContextBlock | None:
-        """Convert non-neutral calibrated EQ signal into a low-priority `PromptContextBlock`."""
+        """Convert non-neutral calibrated EQ signal and mood arc into a `PromptContextBlock`."""
         if classification.status != "ready":
             return None
 
         non_neutral = [
             item for item in classification.detected_emotions if item.emotion != NEUTRAL_LABEL
         ]
-        if not non_neutral:
+        trend = mood_snapshot.session_trend if mood_snapshot is not None else None
+        trend_guidance = MOOD_TREND_GUIDANCE.get(trend or "", "")
+        if not non_neutral and trend not in {"sustained_distressed", "escalating_tension"}:
             return None
 
-        top_signals = non_neutral[:2]
-        labels_text = ", ".join(f"{item.emotion} ({item.probability:.2f})" for item in top_signals)
-        guidance_parts = [
-            EMOTION_TONE_GUIDANCE[item.emotion]
-            for item in top_signals
-            if item.emotion in EMOTION_TONE_GUIDANCE
-        ]
-        guidance = (
-            " ".join(guidance_parts)
-            if guidance_parts
-            else "Respond with fitting empathy and clarity."
-        )
+        parts: list[str] = []
+        if non_neutral:
+            top_signals = non_neutral[:2]
+            labels_text = ", ".join(
+                f"{item.emotion} ({item.probability:.2f})" for item in top_signals
+            )
+            guidance_parts = [
+                EMOTION_TONE_GUIDANCE[item.emotion]
+                for item in top_signals
+                if item.emotion in EMOTION_TONE_GUIDANCE
+            ]
+            guidance = (
+                " ".join(guidance_parts)
+                if guidance_parts
+                else "Respond with fitting empathy and clarity."
+            )
+            parts.append(f"Detected user emotional tone: {labels_text}. {guidance}")
 
-        content = (
-            f"Detected user emotional tone: {labels_text}. "
-            f"{guidance} "
+        if trend_guidance:
+            parts.append(trend_guidance)
+
+        parts.append(
             "Adapt conversational tone naturally without mentioning emotion detection, scores, "
             "or classifiers, and always prioritize explicit user requests and preferences."
         )
         return PromptContextBlock(
             label="User Emotional Tone Context (GoEmotions)",
-            content=content,
+            content=" ".join(parts),
             priority=priority,
         )
 

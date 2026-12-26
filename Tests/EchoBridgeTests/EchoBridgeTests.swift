@@ -633,12 +633,14 @@ struct EchoBridgeTests {
         #expect(meta.emotionTone == nil)
 
         let eqMetaJSON = """
-        {"request_id":"req-2","provider":"ollama_local","model":"qwen2.5:7b","tier":"fast","estimated_prompt_tokens":64,"trimmed_turn_count":0,"dropped_context_count":0,"emotion_tone":{"primary_emotion":"gratitude","detected_emotions":[{"emotion":"gratitude","probability":0.93},{"emotion":"joy","probability":0.79}]}}
+        {"request_id":"req-2","provider":"ollama_local","model":"qwen2.5:7b","tier":"fast","estimated_prompt_tokens":64,"trimmed_turn_count":0,"dropped_context_count":0,"emotion_tone":{"primary_emotion":"gratitude","detected_emotions":[{"emotion":"gratitude","probability":0.93},{"emotion":"joy","probability":0.79}],"session_trend":"improving"}}
         """
         let eqMeta = try JSONDecoder().decode(BridgeCognitiveMetadataEvent.self, from: Data(eqMetaJSON.utf8))
         #expect(eqMeta.emotionTone?.primaryEmotion == "gratitude")
         #expect(eqMeta.emotionTone?.detectedEmotions.count == 2)
         #expect(eqMeta.emotionTone?.detectedEmotions.first?.probability == 0.93)
+        #expect(eqMeta.emotionTone?.sessionTrend == "improving")
+        #expect(eqMeta.emotionTone?.displayTrendLabel == "Improving")
 
         let doneJSON = """
         {"request_id":"req-1","provider":"openai","model":"gpt-4o","finish_reason":"stop","emitted_chunks":2,"usage":{"prompt_tokens":42,"completion_tokens":5}}

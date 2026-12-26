@@ -880,6 +880,11 @@ public struct ChatPopoverView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+            if let trendLabel = tone.displayTrendLabel {
+                Text("· \(trendLabel)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button {
                 viewModel.toggleEmotionAwareness()

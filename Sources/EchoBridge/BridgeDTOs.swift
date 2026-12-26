@@ -582,19 +582,44 @@ public struct BridgeDetectedEmotion: Codable, Equatable, Sendable {
     }
 }
 
-/// Sanitized per-turn emotional tone metadata emitted on `/v1/cognitive/chat` (`PHASE-EQ EQ4.1`).
+/// Sanitized per-turn emotional tone metadata emitted on `/v1/cognitive/chat` (`PHASE-EQ EQ4.1`–`EQ5.3`).
 public struct BridgeEmotionToneMetadata: Codable, Equatable, Sendable {
     public let primaryEmotion: String
     public let detectedEmotions: [BridgeDetectedEmotion]
+    public let sessionTrend: String?
 
     enum CodingKeys: String, CodingKey {
         case primaryEmotion = "primary_emotion"
         case detectedEmotions = "detected_emotions"
+        case sessionTrend = "session_trend"
     }
 
-    public init(primaryEmotion: String, detectedEmotions: [BridgeDetectedEmotion]) {
+    public init(
+        primaryEmotion: String,
+        detectedEmotions: [BridgeDetectedEmotion],
+        sessionTrend: String? = nil
+    ) {
         self.primaryEmotion = primaryEmotion
         self.detectedEmotions = detectedEmotions
+        self.sessionTrend = sessionTrend
+    }
+
+    /// Compact display label for session mood trend badges (`EQ5.3`).
+    public var displayTrendLabel: String? {
+        switch sessionTrend {
+        case "improving":
+            return "Improving"
+        case "sustained_positive":
+            return "Warm Rapport"
+        case "sustained_distressed":
+            return "Supportive"
+        case "escalating_tension":
+            return "Steady Calm"
+        case "steady":
+            return "Steady"
+        default:
+            return nil
+        }
     }
 }
 
