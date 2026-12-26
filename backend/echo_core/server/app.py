@@ -58,6 +58,7 @@ from echo_core.cognitive.types import (
     friendly_error_message,
 )
 from echo_core.config import EchoCoreConfig
+from echo_core.eq import EchoEmotionService, EmotionClassification
 from echo_core.evaluation import run_deep_learning_bench
 from echo_core.learning import (
     ContinualLearningCoordinator,
@@ -242,6 +243,7 @@ def create_app(
     bandit_policy: DisjointLinUCBBandit | None = None,
     shadow_log_path: Path | None = None,
     cognitive_router: ModelTierRouter | None = None,
+    emotion_service: EchoEmotionService | None = None,
     voice_service: VoiceService | None = None,
     tts_service: TTSService | None = None,
     tool_registry: ToolRegistry | None = None,
@@ -265,6 +267,7 @@ def create_app(
     resolved_db = database or SQLiteDatabase.from_config(config)
     event_hub = EventHub()
     resolved_cognitive = cognitive_router or ModelTierRouter()
+    resolved_emotion_service = emotion_service or EchoEmotionService(config=config)
     prompt_assembler = PromptAssembler()
     cognitive_requests = ActiveCognitiveRequestRegistry()
     memory_repository = MemoryRepository(resolved_db)
@@ -413,6 +416,7 @@ def create_app(
         app.state.behaviour_nn_error = nn_load_error
         app.state.behaviour_shadow_scorer = resolved_shadow_scorer
         app.state.cognitive_router = resolved_cognitive
+        app.state.emotion_service = resolved_emotion_service
         app.state.cognitive_requests = cognitive_requests
         app.state.memory_repository = memory_repository
         app.state.short_term_memory = short_term_memory
@@ -633,6 +637,11 @@ def create_app(
         except Exception as exc:
             rag_status = SubsystemStatus(name="rag", status="degraded", detail=str(exc))
 
+        active_eq_service: EchoEmotionService = getattr(
+            request.app.state, "emotion_service", resolved_emotion_service
+        )
+        eq_state, eq_detail = active_eq_service.health_summary()
+
         return HealthResponse(
             status="shutting_down" if shutting_down else "ok",
             version=ECHO_CORE_VERSION,
@@ -653,6 +662,7 @@ def create_app(
                 watchdog_status,
                 nn_status,
                 cognitive_status,
+                SubsystemStatus(name="emotion_eq", status=eq_state, detail=eq_detail),
                 SubsystemStatus(name="memory", status="ready", detail="types=5"),
                 rag_status,
                 SubsystemStatus(
@@ -1023,6 +1033,23 @@ def create_app(
                         )
                     )
 
+                eq_classification: EmotionClassification | None = None
+                if payload.include_emotion_context and latest_user_query:
+                    try:
+                        active_eq: EchoEmotionService = getattr(
+                            request.app.state,
+                            "emotion_service",
+                            resolved_emotion_service,
+                        )
+                        eq_classification = await asyncio.to_thread(
+                            active_eq.classify, latest_user_query
+                        )
+                        eq_block = active_eq.build_prompt_context_block(eq_classification)
+                        if eq_block is not None:
+                            effective_blocks.append(eq_block)
+                    except Exception as exc:
+                        logger.warning("Optional GoEmotions tone context skipped (%s)", exc)
+
                 packed_rag = PackedRagContext(
                     context_blocks=(),
                     citations=(),
@@ -1144,6 +1171,20 @@ def create_app(
                 ] + web_citations
                 if merged_citations:
                     metadata_payload["citations"] = merged_citations
+                if eq_classification is not None and eq_classification.status == "ready":
+                    non_neutral_eq = [
+                        {
+                            "emotion": item.emotion,
+                            "probability": item.probability,
+                        }
+                        for item in eq_classification.detected_emotions
+                        if item.emotion != "neutral"
+                    ][:3]
+                    if non_neutral_eq:
+                        metadata_payload["emotion_tone"] = {
+                            "primary_emotion": eq_classification.primary_emotion,
+                            "detected_emotions": non_neutral_eq,
+                        }
                 yield _format_sse("metadata", metadata_payload)
 
                 next_token_index = 0

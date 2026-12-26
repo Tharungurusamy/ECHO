@@ -602,6 +602,7 @@ struct EchoBridgeTests {
                 BridgeCognitiveChatMessage(role: .system, content: "Be concise."),
                 BridgeCognitiveChatMessage(role: .user, content: "Hello ECHO"),
             ],
+            includeEmotionContext: true,
             tier: "reasoning",
             systemPrompt: "User persona",
             contextBlocks: [BridgePromptContextBlock(label: "memory", content: "likes swift", priority: 5)],
@@ -613,6 +614,7 @@ struct EchoBridgeTests {
         let encoded = try JSONEncoder().encode(request)
         let rawObj = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         #expect(rawObj["tier"] as? String == "reasoning")
+        #expect(rawObj["include_emotion_context"] as? Bool == true)
         #expect(rawObj["system_prompt"] as? String == "User persona")
         #expect(rawObj["max_output_tokens"] as? Int == 256)
         #expect(rawObj["max_context_tokens"] as? Int == 2048)
@@ -628,6 +630,15 @@ struct EchoBridgeTests {
         #expect(meta.estimatedPromptTokens == 42)
         #expect(meta.trimmedTurnCount == 1)
         #expect(meta.droppedContextCount == 2)
+        #expect(meta.emotionTone == nil)
+
+        let eqMetaJSON = """
+        {"request_id":"req-2","provider":"ollama_local","model":"qwen2.5:7b","tier":"fast","estimated_prompt_tokens":64,"trimmed_turn_count":0,"dropped_context_count":0,"emotion_tone":{"primary_emotion":"gratitude","detected_emotions":[{"emotion":"gratitude","probability":0.93},{"emotion":"joy","probability":0.79}]}}
+        """
+        let eqMeta = try JSONDecoder().decode(BridgeCognitiveMetadataEvent.self, from: Data(eqMetaJSON.utf8))
+        #expect(eqMeta.emotionTone?.primaryEmotion == "gratitude")
+        #expect(eqMeta.emotionTone?.detectedEmotions.count == 2)
+        #expect(eqMeta.emotionTone?.detectedEmotions.first?.probability == 0.93)
 
         let doneJSON = """
         {"request_id":"req-1","provider":"openai","model":"gpt-4o","finish_reason":"stop","emitted_chunks":2,"usage":{"prompt_tokens":42,"completion_tokens":5}}

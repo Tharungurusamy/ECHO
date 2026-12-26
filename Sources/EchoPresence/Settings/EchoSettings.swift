@@ -80,6 +80,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
     public var isAdaptiveBanditScoringEnabled: Bool
     public var isBehaviourShadowModeEnabled: Bool
     public var isWebResearchEnabled: Bool
+    public var isEmotionAwarenessEnabled: Bool
     public var isAutoContinualLearningEnabled: Bool
 
     public init(
@@ -113,6 +114,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         isAdaptiveBanditScoringEnabled: Bool = false,
         isBehaviourShadowModeEnabled: Bool = false,
         isWebResearchEnabled: Bool = true,
+        isEmotionAwarenessEnabled: Bool = false,
         isAutoContinualLearningEnabled: Bool = false
     ) {
         self.isDesktopPresenceVisible = isDesktopPresenceVisible
@@ -145,6 +147,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         self.isAdaptiveBanditScoringEnabled = isAdaptiveBanditScoringEnabled
         self.isBehaviourShadowModeEnabled = isBehaviourShadowModeEnabled
         self.isWebResearchEnabled = isWebResearchEnabled
+        self.isEmotionAwarenessEnabled = isEmotionAwarenessEnabled
         self.isAutoContinualLearningEnabled = isAutoContinualLearningEnabled
     }
 
@@ -202,6 +205,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
             isAdaptiveBanditScoringEnabled: isAdaptiveBanditScoringEnabled,
             isBehaviourShadowModeEnabled: isBehaviourShadowModeEnabled,
             isWebResearchEnabled: isWebResearchEnabled,
+            isEmotionAwarenessEnabled: isEmotionAwarenessEnabled,
             isAutoContinualLearningEnabled: isAutoContinualLearningEnabled
         )
     }
@@ -269,6 +273,8 @@ public struct EchoSettings: Codable, Sendable, Equatable {
                 ?? defaults.isBehaviourShadowModeEnabled,
             isWebResearchEnabled: try container.decodeIfPresent(Bool.self, forKey: .isWebResearchEnabled)
                 ?? defaults.isWebResearchEnabled,
+            isEmotionAwarenessEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEmotionAwarenessEnabled)
+                ?? defaults.isEmotionAwarenessEnabled,
             isAutoContinualLearningEnabled: try container.decodeIfPresent(Bool.self, forKey: .isAutoContinualLearningEnabled)
                 ?? defaults.isAutoContinualLearningEnabled
         )
@@ -305,6 +311,7 @@ public struct EchoSettings: Codable, Sendable, Equatable {
         case isAdaptiveBanditScoringEnabled
         case isBehaviourShadowModeEnabled
         case isWebResearchEnabled
+        case isEmotionAwarenessEnabled
         case isAutoContinualLearningEnabled
     }
 }

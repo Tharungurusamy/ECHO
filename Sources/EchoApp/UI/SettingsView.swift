@@ -455,6 +455,15 @@ public struct SettingsView: View {
                     )
                 )
                 .help("Automatically research Wikipedia and public web sources when asking factual or web questions in chat.")
+
+                Toggle(
+                    "Emotional Tone Awareness (GoEmotions)",
+                    isOn: Binding(
+                        get: { viewModel.settings.isEmotionAwarenessEnabled },
+                        set: { value in viewModel.updateSettings { $0.isEmotionAwarenessEnabled = value } }
+                    )
+                )
+                .help("Locally detect user emotional tone on interactive chat turns using GoEmotions so ECHO responds with fitting empathy. Never runs during idle loops.")
             }
 
             Section("Voice & Audio") {

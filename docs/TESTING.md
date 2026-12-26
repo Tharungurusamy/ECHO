@@ -149,6 +149,28 @@ Verified in Step 1 that Apple Command Line Tools (`Swift 6.3.3`, `Testing.framew
   - Live runtime: `0600` (`srw-------`) `~/Library/Application Support/ECHO/run/echo.sock`, `/v1/health` `status=ok` (`tools=13`), and `/v1/dl/continual/history` `200` (`pending_router_replay_samples=9`, `ready_for_auto_cycle=true`).
   - Complete chronological post-v1.0 test ledger is maintained in [`Documentation/TEST_HISTORY.md`](../Documentation/TEST_HISTORY.md).
 
+### 3.6 `Phase EQ3` Verification (`2026-12-24`, `ADR-092`)
+- **`./scripts/verify.sh` Gate (`Phase EQ3`):**
+  - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/`/v1/cognitive` leaks)
+  - `swift build`: **`0`** Swift compiler warnings
+  - `swift test --no-parallel`: **`257/257` Swift tests across `59` suites passed in `28.189s`** (`+1` EQ3 `ChatPopoverViewModel` test plus `EchoSettings` & `BridgeCognitiveChatRequest` assertions)
+  - `ruff check backend/echo_core backend/tests`: **`All checks passed!`**
+  - `pytest -q backend/tests`: **`146/146` passed in `63.00s`** (includes `4/4` in `test_eq3_emotion_integration.py` covering graceful unavailability, probability clamping, `/v1/cognitive/chat` opt-out/opt-in prompt injection, and live local `distilbert-goemotions-v1` inference)
+  - `bundle-app.sh` + `codesign --verify --deep --strict`: **`CODESIGN_STRICT_OK`**
+- **Live `dist/Echo.app` Smoke Check (`parent_pid 53197`, Sidecar `pid 53200`):**
+  - `/v1/health` returned `200` with `"emotion_eq": {"status": "disabled", "detail": "available_lazy"}` (no eager weight loading on startup), then `osascript -e 'tell application "Echo" to quit'` exited cleanly.
+
+### 3.7 `Phase EQ4` Verification (`2026-12-25`, `ADR-093`)
+- **`./scripts/verify.sh` Gate (`Phase EQ4`):**
+  - `BOUNDARY_CLEAN` (zero forbidden module/UI/TCC/`/v1/cognitive` leaks)
+  - `swift build`: **`0`** Swift compiler warnings (`WARNINGS: 0`)
+  - `swift test --no-parallel`: **`258/258` Swift tests across `59` suites passed in `27.947s`** (`+1` `eq4MetadataBadgeToggleAndCalibration` + `BridgeCognitiveMetadataEvent` `emotion_tone` decode checks)
+  - `ruff check backend/echo_core backend/tests`: **`All checks passed!`**
+  - `pytest -q backend/tests`: **`146/146` passed in `62.70s`** (verifies sanitized `emotion_tone` SSE metadata emission and zero raw prompt leakage)
+  - `bundle-app.sh` + `codesign --verify --deep --strict`: **`CODESIGN_STRICT_OK`**
+- **DMG Packaging (`./scripts/package-dmg.sh`):**
+  - `hdiutil verify`: checksum of `dist/ECHO-macOS.dmg` (`5.0M`) is **`VALID`**.
+
 ---
 
 ## 4. Known Testing Limitations & Mitigations

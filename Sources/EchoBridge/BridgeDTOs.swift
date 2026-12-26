@@ -462,6 +462,7 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
     public let requestId: String?
     public let sessionId: String?
     public let includeMemoryContext: Bool
+    public let includeEmotionContext: Bool
     public let includeRagContext: Bool
     public let ragCollections: [String]?
     public let includeWebContext: Bool
@@ -483,6 +484,7 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         case requestId = "request_id"
         case sessionId = "session_id"
         case includeMemoryContext = "include_memory_context"
+        case includeEmotionContext = "include_emotion_context"
         case includeRagContext = "include_rag_context"
         case ragCollections = "rag_collections"
         case includeWebContext = "include_web_context"
@@ -505,6 +507,7 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         requestId: String? = nil,
         sessionId: String? = nil,
         includeMemoryContext: Bool = true,
+        includeEmotionContext: Bool = false,
         includeRagContext: Bool = true,
         ragCollections: [String]? = nil,
         includeWebContext: Bool = true,
@@ -525,6 +528,7 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         self.requestId = requestId
         self.sessionId = sessionId
         self.includeMemoryContext = includeMemoryContext
+        self.includeEmotionContext = includeEmotionContext
         self.includeRagContext = includeRagContext
         self.ragCollections = ragCollections
         self.includeWebContext = includeWebContext
@@ -548,6 +552,7 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
         self.requestId = try container.decodeIfPresent(String.self, forKey: .requestId)
         self.sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
         self.includeMemoryContext = try container.decodeIfPresent(Bool.self, forKey: .includeMemoryContext) ?? true
+        self.includeEmotionContext = try container.decodeIfPresent(Bool.self, forKey: .includeEmotionContext) ?? false
         self.includeRagContext = try container.decodeIfPresent(Bool.self, forKey: .includeRagContext) ?? true
         self.ragCollections = try container.decodeIfPresent([String].self, forKey: .ragCollections)
         self.includeWebContext = try container.decodeIfPresent(Bool.self, forKey: .includeWebContext) ?? true
@@ -566,7 +571,34 @@ public struct BridgeCognitiveChatRequest: Codable, Equatable, Sendable {
     }
 }
 
-/// Initial SSE `event: metadata` payload emitted before token chunks (`G2`–`I3`).
+/// Non-PII GoEmotions emotion confidence item emitted in SSE `event: metadata` (`PHASE-EQ EQ4.1`).
+public struct BridgeDetectedEmotion: Codable, Equatable, Sendable {
+    public let emotion: String
+    public let probability: Double
+
+    public init(emotion: String, probability: Double) {
+        self.emotion = emotion
+        self.probability = probability
+    }
+}
+
+/// Sanitized per-turn emotional tone metadata emitted on `/v1/cognitive/chat` (`PHASE-EQ EQ4.1`).
+public struct BridgeEmotionToneMetadata: Codable, Equatable, Sendable {
+    public let primaryEmotion: String
+    public let detectedEmotions: [BridgeDetectedEmotion]
+
+    enum CodingKeys: String, CodingKey {
+        case primaryEmotion = "primary_emotion"
+        case detectedEmotions = "detected_emotions"
+    }
+
+    public init(primaryEmotion: String, detectedEmotions: [BridgeDetectedEmotion]) {
+        self.primaryEmotion = primaryEmotion
+        self.detectedEmotions = detectedEmotions
+    }
+}
+
+/// Initial SSE `event: metadata` payload emitted before token chunks (`G2`–`EQ4`).
 public struct BridgeCognitiveMetadataEvent: Codable, Equatable, Sendable {
     public let requestId: String
     public let provider: String
@@ -576,6 +608,7 @@ public struct BridgeCognitiveMetadataEvent: Codable, Equatable, Sendable {
     public let trimmedTurnCount: Int
     public let droppedContextCount: Int
     public let citations: [BridgeRagCitation]?
+    public let emotionTone: BridgeEmotionToneMetadata?
 
     enum CodingKeys: String, CodingKey {
         case requestId = "request_id"
@@ -586,6 +619,7 @@ public struct BridgeCognitiveMetadataEvent: Codable, Equatable, Sendable {
         case trimmedTurnCount = "trimmed_turn_count"
         case droppedContextCount = "dropped_context_count"
         case citations
+        case emotionTone = "emotion_tone"
     }
 
     public init(
@@ -596,7 +630,8 @@ public struct BridgeCognitiveMetadataEvent: Codable, Equatable, Sendable {
         estimatedPromptTokens: Int,
         trimmedTurnCount: Int,
         droppedContextCount: Int,
-        citations: [BridgeRagCitation]? = nil
+        citations: [BridgeRagCitation]? = nil,
+        emotionTone: BridgeEmotionToneMetadata? = nil
     ) {
         self.requestId = requestId
         self.provider = provider
@@ -606,6 +641,7 @@ public struct BridgeCognitiveMetadataEvent: Codable, Equatable, Sendable {
         self.trimmedTurnCount = trimmedTurnCount
         self.droppedContextCount = droppedContextCount
         self.citations = citations
+        self.emotionTone = emotionTone
     }
 }
 

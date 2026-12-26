@@ -158,6 +158,7 @@ class CognitiveChatRequest(BaseModel):
     preference_scopes: list[str] | None = None
     include_rag_context: bool = True
     include_personality_style: bool = True
+    include_emotion_context: bool = False
     include_web_context: bool = True
     web_research_mode: Literal["auto", "always", "off"] = "auto"
     web_max_results: int = Field(default=3, ge=1, le=6)

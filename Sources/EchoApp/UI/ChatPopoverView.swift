@@ -36,6 +36,12 @@ public struct ChatPopoverView: View {
                 Divider()
                     .opacity(0.35)
 
+                if let toneBadge = viewModel.detectedToneBadge {
+                    emotionToneStrip(tone: toneBadge)
+                    Divider()
+                        .opacity(0.25)
+                }
+
                 transcriptArea
 
                 if let toast = viewModel.workspaceToast {
@@ -583,7 +589,34 @@ public struct ChatPopoverView: View {
 
                     if selected.isEditableText {
                         HStack(spacing: 6) {
-                            TextField(
+                            Button {
+                viewModel.toggleEmotionAwareness()
+            } label: {
+                Image(systemName: viewModel.isEmotionAwarenessEnabled ? "heart.text.square.fill" : "heart.text.square")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(viewModel.isEmotionAwarenessEnabled ? Color.pink : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        viewModel.isEmotionAwarenessEnabled
+                            ? Color.pink.opacity(0.14)
+                            : Color.primary.opacity(0.05),
+                        in: Circle()
+                    )
+            }
+            .buttonStyle(.borderless)
+            .disabled(viewModel.isSending)
+            .help(
+                viewModel.isEmotionAwarenessEnabled
+                    ? "Emotional Tone Awareness On (GoEmotions) — click to disable"
+                    : "Enable Emotional Tone Awareness (GoEmotions)"
+            )
+            .accessibilityLabel(
+                viewModel.isEmotionAwarenessEnabled
+                    ? "Disable Emotional Tone Awareness"
+                    : "Enable Emotional Tone Awareness"
+            )
+
+            TextField(
                                 "Ask ECHO to edit \(selected.title)…",
                                 text: $viewModel.aiEditInstruction
                             )
@@ -834,6 +867,38 @@ public struct ChatPopoverView: View {
         return parts.joined(separator: "\n")
     }
 
+    private func emotionToneStrip(tone: BridgeEmotionToneMetadata) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "heart.text.square.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.pink)
+            Text("Tone: \(tone.primaryEmotion.capitalized)")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.primary)
+            if let top = tone.detectedEmotions.first {
+                Text(String(format: "%.0f%%", top.probability * 100.0))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                viewModel.toggleEmotionAwareness()
+            } label: {
+                Text("GoEmotions On")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Click to turn off GoEmotions emotional tone awareness")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color.pink.opacity(0.07))
+    }
+
     private func errorStrip(message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -886,6 +951,33 @@ public struct ChatPopoverView: View {
             .disabled(viewModel.isSending)
             .help("Toggle voice capture (⌥Space)")
             .accessibilityLabel(viewModel.isVoiceCapturing ? "Stop voice capture" : "Start voice capture")
+
+            Button {
+                viewModel.toggleEmotionAwareness()
+            } label: {
+                Image(systemName: viewModel.isEmotionAwarenessEnabled ? "heart.text.square.fill" : "heart.text.square")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(viewModel.isEmotionAwarenessEnabled ? Color.pink : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        viewModel.isEmotionAwarenessEnabled
+                            ? Color.pink.opacity(0.14)
+                            : Color.primary.opacity(0.05),
+                        in: Circle()
+                    )
+            }
+            .buttonStyle(.borderless)
+            .disabled(viewModel.isSending)
+            .help(
+                viewModel.isEmotionAwarenessEnabled
+                    ? "Emotional Tone Awareness On (GoEmotions) — click to disable"
+                    : "Enable Emotional Tone Awareness (GoEmotions)"
+            )
+            .accessibilityLabel(
+                viewModel.isEmotionAwarenessEnabled
+                    ? "Disable Emotional Tone Awareness"
+                    : "Enable Emotional Tone Awareness"
+            )
 
             TextField(
                 viewModel.isActionModeEnabled

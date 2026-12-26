@@ -75,11 +75,15 @@ public final class ChatPopoverViewModel {
     public typealias FolderScanner = @Sendable (URL) -> [WorkspaceFileEntry]
     public typealias FolderPickerHandler = @MainActor () -> URL?
     public typealias FolderValidator = @Sendable (URL) -> Bool
+    public typealias EmotionToggleHandler = @MainActor (Bool) -> Void
+    public typealias EmotionToneHandler = @MainActor (BridgeEmotionToneMetadata) -> Void
 
     public private(set) var phase: ChatConversationPhase = .idle
     public private(set) var turns: [ChatConversationTurn] = []
     public var draftInput: String = ""
     public var isActionModeEnabled: Bool = false
+    public private(set) var isEmotionAwarenessEnabled: Bool = false
+    public private(set) var detectedToneBadge: BridgeEmotionToneMetadata?
     public private(set) var isWorkspaceExpanded: Bool = false
     public private(set) var workspaceFiles: [WorkspaceFileEntry] = []
     public private(set) var openedWorkspaceRootPath: String?
@@ -149,6 +153,9 @@ public final class ChatPopoverViewModel {
     private let onPhaseChanged: PhaseChangeHandler
     private let systemPromptProvider: @MainActor () -> String?
     private let webResearchEnabledProvider: @MainActor () -> Bool
+    private let emotionAwarenessEnabledProvider: @MainActor () -> Bool
+    private let onSetEmotionAwarenessEnabled: EmotionToggleHandler?
+    private let onEmotionToneDetected: EmotionToneHandler?
     private let onTurnsChanged: @MainActor ([ChatConversationTurn]) -> Void
     private let openURLHandler: @MainActor (URL) -> Bool
     private let onVoiceToggleHandler: VoiceToggleHandler?
@@ -181,6 +188,9 @@ public final class ChatPopoverViewModel {
         onPhaseChanged: @escaping PhaseChangeHandler = { _, _ in },
         systemPromptProvider: @escaping @MainActor () -> String? = { nil },
         webResearchEnabledProvider: @escaping @MainActor () -> Bool = { true },
+        emotionAwarenessEnabledProvider: @escaping @MainActor () -> Bool = { false },
+        onSetEmotionAwarenessEnabled: EmotionToggleHandler? = nil,
+        onEmotionToneDetected: EmotionToneHandler? = nil,
         onTurnsChanged: @escaping @MainActor ([ChatConversationTurn]) -> Void = { _ in },
         openURLHandler: @escaping @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) },
         onVoiceToggleHandler: VoiceToggleHandler? = nil,
@@ -217,6 +227,10 @@ public final class ChatPopoverViewModel {
         self.onPhaseChanged = onPhaseChanged
         self.systemPromptProvider = systemPromptProvider
         self.webResearchEnabledProvider = webResearchEnabledProvider
+        self.emotionAwarenessEnabledProvider = emotionAwarenessEnabledProvider
+        self.onSetEmotionAwarenessEnabled = onSetEmotionAwarenessEnabled
+        self.onEmotionToneDetected = onEmotionToneDetected
+        self.isEmotionAwarenessEnabled = emotionAwarenessEnabledProvider()
         self.onTurnsChanged = onTurnsChanged
         self.openURLHandler = openURLHandler
         self.onVoiceToggleHandler = onVoiceToggleHandler
@@ -571,10 +585,21 @@ public final class ChatPopoverViewModel {
 
     /// Transitions popover state into `.listening` when opened or presented.
     public func openPopover() {
+        isEmotionAwarenessEnabled = emotionAwarenessEnabledProvider()
         if phase == .idle {
             phase = .listening
             onPhaseChanged(.listening, nil)
         }
+    }
+
+    /// Toggles GoEmotions conversational tone awareness (`PHASE-EQ EQ4.2`).
+    public func toggleEmotionAwareness() {
+        let next = !isEmotionAwarenessEnabled
+        isEmotionAwarenessEnabled = next
+        if !next {
+            detectedToneBadge = nil
+        }
+        onSetEmotionAwarenessEnabled?(next)
     }
 
     /// Ensures active listening behavior when the composer receives input focus while idle.
@@ -598,6 +623,7 @@ public final class ChatPopoverViewModel {
     public func clearConversation() {
         guard !isSending else { return }
         turns.removeAll()
+        detectedToneBadge = nil
         errorBanner = nil
         onTurnsChanged(turns)
     }
@@ -889,11 +915,17 @@ public final class ChatPopoverViewModel {
         outboundMessages.append(BridgeCognitiveChatMessage(role: .user, content: trimmed))
 
         let webEnabled = webResearchEnabledProvider()
+        let emotionEnabled = emotionAwarenessEnabledProvider()
+        isEmotionAwarenessEnabled = emotionEnabled
+        if !emotionEnabled {
+            detectedToneBadge = nil
+        }
         let request = BridgeCognitiveChatRequest(
             messages: outboundMessages,
             requestId: requestId,
             sessionId: sessionId,
             includeMemoryContext: true,
+            includeEmotionContext: emotionEnabled,
             includeWebContext: webEnabled,
             webResearchMode: webEnabled ? "auto" : "off",
             systemPrompt: systemPromptProvider()
@@ -993,6 +1025,12 @@ public final class ChatPopoverViewModel {
                 case .metadata(let metadataEvent):
                     if let incomingCitations = metadataEvent.citations, !incomingCitations.isEmpty {
                         attachCitations(incomingCitations, to: assistantTurnId)
+                    }
+                    if let tone = metadataEvent.emotionTone, !tone.detectedEmotions.isEmpty {
+                        detectedToneBadge = tone
+                        onEmotionToneDetected?(tone)
+                    } else {
+                        detectedToneBadge = nil
                     }
                 case .token(let tokenEvent):
                     appendToken(tokenEvent.delta, to: assistantTurnId)

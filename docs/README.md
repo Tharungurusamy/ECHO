@@ -1,7 +1,7 @@
 # ECHO — Documentation Index & Living Change Record
 
 > **Rule:** Every milestone, stage, runtime setup, git checkpoint, and architectural change made in ECHO is recorded chronologically here alongside the full project documentation suite.
-> **Current Baseline (`2026-12-19`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Complete Deep Learning Stack `DL-1`–`DL-4` + Full `V2.1`–`V2.6` Release (`ADR-073`–`ADR-091`)** — Multi-engine AI + failover, idle-stall streaming, text-first replies, SSRF-hardened free Wikipedia & Internet research (`web.*`) + citations, Approval-gated Project & Game Builder (`fs.write_file`, `project.create`), Interactive VS-Code-style Expandable Workspace (`860x600` Folder Explorer + Inline Editor + Embedded `WKWebView` Game/HTML Preview + `"Ask ECHO to edit…"` + Sandboxed `code.run` Console, `tools=13`), Opt-in Idle DL Replay Scheduler + History UI (`/v1/dl/continual/history`), Launch at Login + character/chat polish + `dist/ECHO-macOS.dmg` (`5.0M`), **`256/256` Swift tests across `59` suites in `27.636s` sequential `--no-parallel`**, `0` Swift warnings, **`141/141` `pytest` in `60.80s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
+> **Current Baseline (`2026-12-25`):** **`PHASE-A`–`PHASE-P` COMPLETED (`73/73` = `100.0%`, `v1.0`) + Deep Learning `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ4` (`ADR-073`–`ADR-093`)** — Non-PII GoEmotions `emotion_tone` SSE metadata, Chat tone strip + composer quick toggle, calibrated talk intensity (`calibratedTalkIntensity`), and verified `dist/ECHO-macOS.dmg` (`5.0M`), **`258/258` Swift tests across `59` suites in `27.947s` sequential `--no-parallel`**, `0` Swift warnings, **`146/146` `pytest` in `62.70s`**, Ruff `All checks passed!`, **`CODESIGN_STRICT_OK`**, **`BOUNDARY_CLEAN`**. Active Governance: Single-Agent Operating Policy & [`Documentation/PROJECT_MASTER.md`](../Documentation/PROJECT_MASTER.md).
 
 ---
 
@@ -42,6 +42,17 @@
 ---
 
 ## 3. Living Change Record (Every Implemented Change & Check)
+
+### 2026-12-25 — `Phase EQ4`: Live EQ Tone Feedback, Companion Reaction Polish & Packaging (`ADR-093`)
+- **Goal:** Surface non-PII GoEmotions metadata in the Chat UI with a quick composer toggle, gently calibrate interactive companion talk intensity, and package an updated verified `.dmg` without touching `EchoBehaviour` or idle loops.
+- **Files Modified:** `backend/echo_core/server/app.py`, `Sources/EchoBridge/BridgeDTOs.swift`, `Sources/EchoApp/UI/{ChatPopoverViewModel.swift,ChatPopoverView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `backend/tests/test_eq3_emotion_integration.py`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/{README.md,CURRENT_PHASE.md,ARCHITECTURAL_DECISIONS.md,TESTING.md,CHANGELOG.md}`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`258/258` Swift tests in `59` suites (`27.947s`)**, `0` Swift warnings, Ruff `All checks passed!`, **`146/146` `pytest` (`62.70s`)**, **`CODESIGN_STRICT_OK`**); `./scripts/package-dmg.sh` built and checksum-verified `dist/ECHO-macOS.dmg` (`5.0M`, `hdiutil verify` VALID).
+
+### 2026-12-24 — `Phase EQ3`: Controlled Sidecar GoEmotions Emotion Context Integration (`ADR-092`)
+- **Goal:** Connect the Phase EQ2 `distilbert-goemotions-v1` classifier strictly inside the Python sidecar as an opt-in, lazy-loaded, local-only conversational tone signal for interactive `/v1/cognitive/chat` turns without touching `EchoBehaviour`, `A1`–`A14`, `B5.1`–`B5.2B`, `A13`, or idle loops.
+- **Files Created:** `backend/echo_core/eq/{__init__.py,taxonomy.py,service.py}`, `backend/tests/test_eq3_emotion_integration.py`.
+- **Files Modified:** `backend/{pyproject.toml,uv.lock}`, `backend/echo_core/server/{schemas.py,app.py}`, `Sources/EchoPresence/Settings/EchoSettings.swift`, `Sources/EchoBridge/{BridgeDTOs.swift,UDSClient.swift}`, `Sources/EchoApp/UI/{ChatPopoverViewModel.swift,SettingsView.swift}`, `Sources/EchoApp/AppDelegate.swift`, `Tests/EchoPresenceTests/SettingsStoreTests.swift`, `Tests/EchoBridgeTests/EchoBridgeTests.swift`, `Tests/EchoAppTests/EchoAppLaptopActionTests.swift`, `docs/{README.md,CURRENT_PHASE.md,ARCHITECTURAL_DECISIONS.md,TESTING.md,CHANGELOG.md}`.
+- **Verification:** `./scripts/verify.sh` passed (`BOUNDARY_CLEAN`, **`257/257` Swift tests in `59` suites (`28.189s`)**, `0` Swift warnings, Ruff `All checks passed!`, **`146/146` `pytest` (`63.00s`)**, **`CODESIGN_STRICT_OK`**); live `dist/Echo.app` (`parent_pid 53197`, sidecar `pid 53200`) answered `/v1/health` with `emotion_eq` (`status="disabled", detail="available_lazy"`) and quit cleanly.
 
 ### 2026-12-19 — Hotfix: Offline Engine `HTTP 503` Mapping & Action-Mode Greeting Routing
 - **Goal:** Prevent unhandled `HTTP 500` errors on `/v1/agent/run` when `ollama_local` is offline and route plain greetings (`"hey"`, `"hello"`, etc.) cleanly to chat even with `⚡ Action On` enabled.

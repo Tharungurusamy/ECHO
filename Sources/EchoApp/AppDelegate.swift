@@ -80,6 +80,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRunningMaintenance = false
     private var isHotkeyRegistered = false
     private var isAutoContinualCycleInFlight = false
+    private var activeChatToneTalkIntensity: CGFloat?
 
     public init(
         configuration: AppConfiguration = .from(),
@@ -1057,12 +1058,50 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Computes a bounded `[0.36, 0.84]` conversational talk intensity calibrated from GoEmotions tone (`EQ4.2`).
+    public static func calibratedTalkIntensity(baseIntensity: CGFloat?, for primaryEmotion: String?) -> CGFloat {
+        let base = min(0.84, max(0.36, baseIntensity ?? 0.52))
+        guard let normalized = primaryEmotion?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !normalized.isEmpty else {
+            return base
+        }
+        let gentleTones: Set<String> = [
+            "sadness", "grief", "disappointment", "fear", "nervousness", "remorse", "embarrassment",
+        ]
+        let upbeatTones: Set<String> = [
+            "joy", "excitement", "gratitude", "admiration", "amusement", "love", "pride", "optimism",
+        ]
+        let engagedTones: Set<String> = [
+            "curiosity", "confusion", "realization", "surprise", "desire",
+        ]
+        if gentleTones.contains(normalized) {
+            return min(base, 0.38)
+        }
+        if upbeatTones.contains(normalized) {
+            return max(base, 0.68)
+        }
+        if engagedTones.contains(normalized) {
+            return max(base, 0.56)
+        }
+        return base
+    }
+
+    /// Applies subtle, bounded chat-session talk calibration from non-PII GoEmotions metadata without touching idle loops.
+    public func handleChatEmotionTone(_ tone: BridgeEmotionToneMetadata) {
+        activeChatToneTalkIntensity = Self.calibratedTalkIntensity(
+            baseIntensity: nil,
+            for: tone.primaryEmotion
+        )
+    }
+
     /// Synchronizes `EchoBehaviorController` expressive sessions to the active chat popover phase.
     public func syncBehaviorToChatPhase(_ phase: ChatConversationPhase, talkIntensity: CGFloat?) {
         switch phase {
         case .idle:
+            activeChatToneTalkIntensity = nil
             _ = behaviorController.endExpressiveSession(immediate: false)
         case .listening:
+            activeChatToneTalkIntensity = nil
             let animState = renderer.scene?.animationCoordinator.state
             if animState != .animating(.interactionTapReact) {
                 _ = behaviorController.beginListening(allowDuringHover: true)
@@ -1070,7 +1109,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         case .thinking:
             _ = behaviorController.beginThinking(allowDuringHover: true)
         case .talking:
-            _ = behaviorController.startTalking(intensity: talkIntensity ?? 0.52, allowDuringHover: true)
+            let base = talkIntensity ?? 0.52
+            let resolvedIntensity: CGFloat
+            if let toneTarget = activeChatToneTalkIntensity {
+                resolvedIntensity = min(0.84, max(0.36, (base * 0.65) + (toneTarget * 0.35)))
+            } else {
+                resolvedIntensity = base
+            }
+            _ = behaviorController.startTalking(intensity: resolvedIntensity, allowDuringHover: true)
         }
         statusBarController?.refresh()
         settingsWindowController.activeViewModel?.refreshExpressionPreviewState()
@@ -1943,6 +1989,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     },
                     webResearchEnabledProvider: { [weak self] in
                         self?.settingsStore.settings.isWebResearchEnabled ?? true
+                    },
+                    emotionAwarenessEnabledProvider: { [weak self] in
+                        self?.settingsStore.settings.isEmotionAwarenessEnabled ?? false
+                    },
+                    onSetEmotionAwarenessEnabled: { [weak self] enabled in
+                        _ = self?.settingsStore.update { $0.isEmotionAwarenessEnabled = enabled }
+                    },
+                    onEmotionToneDetected: { [weak self] tone in
+                        self?.handleChatEmotionTone(tone)
                     },
                     onTurnsChanged: onTurnsChanged,
                     openURLHandler: { NSWorkspace.shared.open($0) },

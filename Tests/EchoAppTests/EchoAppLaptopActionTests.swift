@@ -1014,4 +1014,144 @@ struct EchoAppLaptopActionTests {
         #expect(inspectorVM.continualHistory?.totalCycles == 1)
         #expect(state.historyCalls == 1)
     }
+
+    @Test("EQ3 opt-in ChatPopoverViewModel forwards emotion awareness toggle into cognitive requests")
+    @MainActor
+    func emotionAwarenessToggleWiring() async throws {
+        let defaults = EchoSettings.default
+        #expect(defaults.isEmotionAwarenessEnabled == false)
+
+        final class FlagState: @unchecked Sendable {
+            private let lock = NSLock()
+            private var emotionEnabled = false
+            private var sentFlags: [Bool] = []
+
+            func setEmotionEnabled(_ value: Bool) {
+                lock.lock()
+                emotionEnabled = value
+                lock.unlock()
+            }
+
+            func isEmotionEnabled() -> Bool {
+                lock.lock()
+                let value = emotionEnabled
+                lock.unlock()
+                return value
+            }
+
+            func record(_ req: BridgeCognitiveChatRequest) {
+                lock.lock()
+                sentFlags.append(req.includeEmotionContext)
+                lock.unlock()
+            }
+
+            func snapshot() -> [Bool] {
+                lock.lock()
+                let copy = sentFlags
+                lock.unlock()
+                return copy
+            }
+        }
+
+        let state = FlagState()
+        let vm = ChatPopoverViewModel(
+            streamHandler: { req in
+                state.record(req)
+                return AsyncThrowingStream { continuation in
+                    continuation.yield(
+                        .done(
+                            BridgeCognitiveDoneEvent(
+                                requestId: req.requestId ?? "req",
+                                provider: "custom",
+                                model: "qwen2.5",
+                                finishReason: "stop",
+                                emittedChunks: 1,
+                                usage: nil
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "req", status: "cancelled") },
+            emotionAwarenessEnabledProvider: { state.isEmotionEnabled() }
+        )
+
+        vm.draftInput = "Everything broke right before my demo"
+        await vm.submitMessage()?.value
+        #expect(state.snapshot() == [false])
+
+        state.setEmotionEnabled(true)
+        vm.draftInput = "Wait, why does this keep happening?"
+        await vm.submitMessage()?.value
+        #expect(state.snapshot() == [false, true])
+    }
+
+    @Test("EQ4 metadata updates ChatPopoverViewModel tone badge, header toggle, and calibrated talk intensity")
+    @MainActor
+    func eq4MetadataBadgeToggleAndCalibration() async throws {
+        var toggledValues: [Bool] = []
+        var detectedCallbacks: [BridgeEmotionToneMetadata] = []
+        let expectedTone = BridgeEmotionToneMetadata(
+            primaryEmotion: "sadness",
+            detectedEmotions: [BridgeDetectedEmotion(emotion: "sadness", probability: 0.91)]
+        )
+
+        let vm = ChatPopoverViewModel(
+            streamHandler: { req in
+                AsyncThrowingStream { continuation in
+                    continuation.yield(
+                        .metadata(
+                            BridgeCognitiveMetadataEvent(
+                                requestId: req.requestId ?? "req",
+                                provider: "ollama_local",
+                                model: "qwen2.5:7b",
+                                tier: "fast",
+                                estimatedPromptTokens: 48,
+                                trimmedTurnCount: 0,
+                                droppedContextCount: 0,
+                                emotionTone: expectedTone
+                            )
+                        )
+                    )
+                    continuation.yield(
+                        .done(
+                            BridgeCognitiveDoneEvent(
+                                requestId: req.requestId ?? "req",
+                                provider: "ollama_local",
+                                model: "qwen2.5:7b",
+                                finishReason: "stop",
+                                emittedChunks: 1,
+                                usage: nil
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            },
+            cancelHandler: { _ in BridgeCognitiveCancelResponse(accepted: true, requestId: "req", status: "cancelled") },
+            emotionAwarenessEnabledProvider: { true },
+            onSetEmotionAwarenessEnabled: { toggledValues.append($0) },
+            onEmotionToneDetected: { detectedCallbacks.append($0) }
+        )
+
+        #expect(vm.isEmotionAwarenessEnabled == true)
+        vm.draftInput = "Everything crashed before my presentation"
+        await vm.submitMessage()?.value
+
+        #expect(vm.detectedToneBadge == expectedTone)
+        #expect(detectedCallbacks == [expectedTone])
+
+        vm.clearConversation()
+        #expect(vm.detectedToneBadge == nil)
+
+        vm.toggleEmotionAwareness()
+        #expect(vm.isEmotionAwarenessEnabled == false)
+        #expect(toggledValues == [false])
+
+        #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.60, for: "sadness") <= 0.38)
+        #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.50, for: "joy") >= 0.68)
+        #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.45, for: "curiosity") >= 0.56)
+        #expect(AppDelegate.calibratedTalkIntensity(baseIntensity: 0.52, for: nil) == 0.52)
+    }
 }

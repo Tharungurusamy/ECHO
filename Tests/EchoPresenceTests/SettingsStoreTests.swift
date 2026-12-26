@@ -23,6 +23,7 @@ struct SettingsStoreTests {
         #expect(defaults.adaptiveIdleFPS == true)
         #expect(defaults.isActivityMonitoringEnabled == true)
         #expect(defaults.allowsAutomaticMemoryProcessing == true)
+        #expect(defaults.isEmotionAwarenessEnabled == false)
         #expect(defaults.personalityPreset == .balanced)
         #expect(defaults.savedWindowOrigin == nil)
 
@@ -63,6 +64,7 @@ struct SettingsStoreTests {
         #expect(decoded.menuBarOnlyMode == false)
         #expect(decoded.isDesktopPresenceVisible == true)
         #expect(decoded.adaptiveIdleFPS == true)
+        #expect(decoded.isEmotionAwarenessEnabled == false)
     }
 
     @Test("SettingsStore persists changes across instances, recovers from corruption, and resets cleanly")
@@ -90,6 +92,7 @@ struct SettingsStoreTests {
             settings.characterScale = 1.25
             settings.menuBarOnlyMode = true
             settings.adaptiveIdleFPS = false
+            settings.isEmotionAwarenessEnabled = true
             settings.personalityPreset = .playful
             settings.savedWindowOrigin = origin
         }
@@ -105,6 +108,7 @@ struct SettingsStoreTests {
         #expect(reloaded.settings.characterScale == 1.25)
         #expect(reloaded.settings.menuBarOnlyMode == true)
         #expect(reloaded.settings.adaptiveIdleFPS == false)
+        #expect(reloaded.settings.isEmotionAwarenessEnabled == true)
         #expect(reloaded.settings.personalityPreset == .playful)
         #expect(reloaded.settings.savedWindowOrigin == origin)
 

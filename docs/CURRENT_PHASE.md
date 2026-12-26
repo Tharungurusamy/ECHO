@@ -1,6 +1,6 @@
 # ECHO — Current Phase & Active Milestone
 
-> **Updated:** `Post-v1.0 V2.6` **COMPLETED & VERIFIED** (`2026-12-19`, `ADR-091`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + Full `V2.1`–`V2.6` Release**  
+> **Updated:** `Phase EQ4` **COMPLETED & VERIFIED** (`2026-12-25`, `ADR-093`) — **`PHASE-A`–`PHASE-P` COMPLETE (`73/73`) + `DL-1`–`DL-4` + `V2.1`–`V2.6` + `Phase EQ1`–`EQ4`**  
 > **Rule:** Only one milestone is active at a time. Do not begin implementation until explicitly approved.
 
 ---
@@ -9,9 +9,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Macro Phase** | **Post-v1.0 `V2.6` Release Verified (`ADR-073`–`ADR-091`)** — Multi-Engine AI, Web Research, Project Builder, VS-Code Workspace Editor/Preview/Console + Safe AI Edit, Idle DL Replay + History UI, Launch at Login & `.dmg` |
-| **Last Completed Milestone** | `V2.6` — Automatic Deep Learning Replay Scheduler & Model Improvement UI (`COMPLETED`, `ADR-091`) |
-| **Next Milestone** | **All `V2.1`–`V2.6` Roadmap Stages Complete** *(Ready for user release or GitHub sync)* |
+| **Macro Phase** | **ECHO EQ `Phase EQ4` Verified (`ADR-093`)** — Non-PII GoEmotions Tone Telemetry, Chat Tone Strip + Header Toggle, Calibrated Talk Intensity & Packaged `dist/ECHO-macOS.dmg` |
+| **Last Completed Milestone** | `Phase EQ4` — Live EQ Tone Feedback, Companion Reaction Polish & Release Packaging (`COMPLETED`, `ADR-093`) |
+| **Next Milestone** | **Awaiting user direction** *(Ready for interactive use, `origin/main` push, or next feature request)* |
 
 ---
 
@@ -80,4 +80,4 @@
 
 ## Next Step
 
-All planned **`V2.1`–`V2.6`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` ready). Awaiting any new feature requests or GitHub push confirmation.
+All planned **`V2.1`–`V2.6`** and **`Phase EQ1`–`EQ4`** milestones are complete (`dist/Echo.app` & `dist/ECHO-macOS.dmg` verified). Awaiting user confirmation before starting any new milestone or pushing local commits to `origin/main`.
